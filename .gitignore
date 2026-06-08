@@ -1,0 +1,9 @@
+node_modules
+.env
+!.env.example
+*.db*
+content/*/*
+.claude
+cli
+content
+.fallow

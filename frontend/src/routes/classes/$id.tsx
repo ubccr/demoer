@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
+import { apiFetch } from "@/lib/api"
+import { fetchSession, canTeach } from "@/lib/auth"
+import type { ClassDetail } from "@/types"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { ConfirmDialog } from "@/components/ConfirmDialog"
+import {
+  ChevronLeftIcon,
+  CopyIcon,
+  CheckIcon,
+  UsersIcon,
+  PlayIcon,
+  CircleIcon,
+  CircleStopIcon,
+  Trash2Icon,
+} from "lucide-react"
+
+const REFRESH_MS = 4000
+
+export const Route = createFileRoute("/classes/$id")({
+  beforeLoad: async () => {
+    const session = await fetchSession()
+    if (!session?.user) throw redirect({ to: "/login" })
+    if (!canTeach(session.user)) throw redirect({ to: "/" })
+  },
+  loader: ({ params }) => apiFetch<ClassDetail>(`/classes/${params.id}`),
+  component: ClassDetailPage,
+  errorComponent: () => (
+    <div className="flex h-full items-center justify-center">
+      <p className="text-sm text-destructive">Class not found</p>
+    </div>
+  ),
+})
+
+function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
+  return (
+    <Card>
+      <CardContent className="flex items-center gap-3 py-4">
+        <span className="text-muted-foreground">{icon}</span>
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{value}</div>
+          <div className="text-xs text-muted-foreground">{label}</div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function ClassDetailPage() {
+  const initial = Route.useLoaderData()
+  const navigate = useNavigate()
+  const [data, setData] = useState<ClassDetail>(initial)
+  const [copied, setCopied] = useState(false)
+  const [ending, setEnding] = useState(false)
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const cls = data.class
+  const active = cls.status === "active"
+
+  const load = useCallback(() => {
+    apiFetch<ClassDetail>(`/classes/${cls.id}`).then(setData).catch(() => {})
+  }, [cls.id])
+
+  useEffect(() => {
+    if (!active) return
+    timer.current = setInterval(load, REFRESH_MS)
+    return () => {
+      if (timer.current) clearInterval(timer.current)
+    }
+  }, [active, load])
+
+  const copy = () => {
+    navigator.clipboard.writeText(cls.inviteCode).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  const endClass = async () => {
+    setEnding(true)
+    try {
+      await apiFetch(`/classes/${cls.id}/end`, { method: "POST" })
+      toast.success("Class ended")
+      load()
+    } catch {
+      toast.error("Could not end class")
+    } finally {
+      setEnding(false)
+    }
+  }
+
+  const deleteClass = async () => {
+    try {
+      await apiFetch(`/classes/${cls.id}/delete`, { method: "POST" })
+      toast.success(`Deleted ${cls.name}`)
+      navigate({ to: "/classes" })
+    } catch {
+      toast.error("Could not delete class")
+    }
+  }
+
+  return (
+    <div className="h-full overflow-y-auto bg-background">
+      <main className="mx-auto max-w-4xl px-6 py-8">
+        <button
+          onClick={() => navigate({ to: "/classes" })}
+          className="mb-4 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ChevronLeftIcon className="size-4" /> All classes
+        </button>
+
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{cls.name}</h1>
+              {active ? <Badge variant="default">Active</Badge> : <Badge variant="outline">Ended</Badge>}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {cls.tutorialSlugs.join(", ")}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {active && (
+              <ConfirmDialog
+                trigger={
+                  <Button variant="outline" size="sm" disabled={ending}>
+                    <CircleStopIcon className="size-4" />
+                    {ending ? "Ending…" : "End class"}
+                  </Button>
+                }
+                title={`End "${cls.name}"?`}
+                description="Students will be signed out and their tutorial containers stopped. You can still view the class and its history afterward."
+                confirmLabel="End class"
+                onConfirm={endClass}
+              />
+            )}
+            <ConfirmDialog
+              trigger={
+                <Button variant="destructive" size="sm">
+                  <Trash2Icon className="size-4" />
+                  Delete
+                </Button>
+              }
+              title={`Delete "${cls.name}"?`}
+              description="This permanently deletes the class and its history, and signs out any students. This can't be undone."
+              confirmLabel="Delete class"
+              destructive
+              onConfirm={deleteClass}
+            />
+          </div>
+        </div>
+
+        {active && (
+          <Card className="mb-6">
+            <CardContent className="flex items-center justify-between gap-4 py-5">
+              <div>
+                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Invite code</div>
+                <div className="font-mono text-4xl font-bold tracking-[0.3em]">{cls.inviteCode}</div>
+              </div>
+              <Button variant="outline" onClick={copy}>
+                {copied ? <CheckIcon className="size-4 text-emerald-500" /> : <CopyIcon className="size-4" />}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        <div className="mb-6 grid grid-cols-3 gap-3">
+          <StatCard icon={<UsersIcon className="size-5" />} label="Joined" value={data.totals.joined} />
+          <StatCard icon={<PlayIcon className="size-5" />} label="Started a tutorial" value={data.totals.started} />
+          <StatCard icon={<CircleIcon className="size-5" />} label="In a tutorial now" value={data.totals.inTutorial} />
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Students</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {data.students.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No students have joined yet.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Student</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Tutorials started</TableHead>
+                    <TableHead>Joined</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.students.map((s) => (
+                    <TableRow key={s.userId}>
+                      <TableCell className="font-mono text-xs">{s.displayName}</TableCell>
+                      <TableCell>
+                        {s.currentTutorial ? (
+                          <Badge variant="default" className="gap-1">
+                            <CircleIcon className="size-2 fill-current" />
+                            {s.currentTutorial}
+                          </Badge>
+                        ) : s.tutorialsStarted > 0 ? (
+                          <Badge variant="secondary">Idle</Badge>
+                        ) : (
+                          <Badge variant="outline">Joined</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{s.tutorialsStarted}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {new Date(s.joinedAt).toLocaleTimeString()}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      </main>
+    </div>
+  )
+}

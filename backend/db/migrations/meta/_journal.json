@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1780428253712,
+      "tag": "0000_kind_groot",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1780430323546,
+      "tag": "0001_green_wither",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1780431831876,
+      "tag": "0002_stormy_ultimatum",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1780670327900,
+      "tag": "0003_redundant_glorian",
+      "breakpoints": true
+    }
+  ]
+}
