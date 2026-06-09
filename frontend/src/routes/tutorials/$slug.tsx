@@ -7,12 +7,13 @@ import { Terminal } from "@/components/Terminal"
 import type { TerminalConnState } from "@/components/Terminal"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable"
+import { useDefaultLayout, usePanelRef } from "react-resizable-panels"
 import { Button } from "@/components/ui/button"
 import { apiFetch } from "@/lib/api"
 import { fetchSession } from "@/lib/auth"
 import type { TutorialWithPages, SessionResponse, SessionCheckResponse, ExposedPort, ProxyConfig, SessionStatusValue } from "@/types"
 import { useActiveSession } from "@/lib/session-context"
-import { ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, Trash2Icon, Loader2Icon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon, Trash2Icon, Loader2Icon, PanelLeftCloseIcon, BookOpenIcon, Columns2Icon, Rows2Icon } from "lucide-react"
 
 const searchSchema = z.object({
   page: z.number().int().min(1).catch(1),
@@ -52,6 +53,22 @@ type LaunchState =
   | { status: "ready"; sessionId: string; services?: string[]; primary?: string; exposedPorts?: ExposedPort[]; proxyConfig?: ProxyConfig; sessionStatus?: SessionStatusValue }
   | { status: "error"; message: string }
 
+// Layout preference: "auto" follows the viewport (vertical on narrow screens),
+// while an explicit choice overrides it. Persisted across reloads; panel sizes
+// and the tutorial's collapsed state are persisted separately via useDefaultLayout.
+const ORIENTATION_KEY = "demoer.tutorialLayout.orientation"
+type OrientationPref = "auto" | "horizontal" | "vertical"
+
+function readOrientationPref(): OrientationPref {
+  try {
+    const v = localStorage.getItem(ORIENTATION_KEY)
+    if (v === "auto" || v === "horizontal" || v === "vertical") return v
+  } catch {
+    /* localStorage unavailable */
+  }
+  return "auto"
+}
+
 // Collapse docker-compose pull output the way the docker CLI does: one line per
 // layer/image/container, keyed by its leading id, so repeated progress updates
 // rewrite their row in place instead of scrolling forever.
@@ -73,6 +90,45 @@ function TutorialPage() {
   const [reloadKey, setReloadKey] = useState(0)
   const [busy, setBusy] = useState<null | "reset" | "stop">(null)
   const { setActiveSession } = useActiveSession()
+
+  // --- Layout: collapsible tutorial pane + horizontal/vertical split ---
+  // Panel sizes and the tutorial's collapsed state are persisted (and restored
+  // on mount) by useDefaultLayout; the orientation preference is persisted below.
+  const tutorialPanelRef = usePanelRef()
+  const layout = useDefaultLayout({ id: "demoer.tutorialLayout", storage: localStorage })
+  const [orientationPref, setOrientationPref] = useState<OrientationPref>(readOrientationPref)
+  const [autoOrientation, setAutoOrientation] = useState<"horizontal" | "vertical">(() =>
+    window.matchMedia("(max-width: 767px)").matches ? "vertical" : "horizontal",
+  )
+  const [tutorialHidden, setTutorialHidden] = useState(false)
+  const effectiveOrientation = orientationPref === "auto" ? autoOrientation : orientationPref
+
+  // While in "auto" mode, track the viewport so the split follows narrow/wide screens live.
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 767px)")
+    const onChange = () => setAutoOrientation(mql.matches ? "vertical" : "horizontal")
+    mql.addEventListener("change", onChange)
+    return () => mql.removeEventListener("change", onChange)
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ORIENTATION_KEY, orientationPref)
+    } catch {
+      /* localStorage unavailable */
+    }
+  }, [orientationPref])
+
+  // Toggle commits an explicit orientation (leaving "auto" after the first manual use).
+  const toggleOrientation = () =>
+    setOrientationPref(effectiveOrientation === "horizontal" ? "vertical" : "horizontal")
+
+  const toggleTutorial = () => {
+    const panel = tutorialPanelRef.current
+    if (!panel) return
+    if (panel.isCollapsed()) panel.expand()
+    else panel.collapse()
+  }
 
   const currentPage = Math.min(page - 1, tutorial.pages.length - 1)
   const totalPages = tutorial.pages.length
@@ -302,8 +358,21 @@ function TutorialPage() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <ResizablePanelGroup orientation="horizontal" className="flex-1 overflow-hidden">
-        <ResizablePanel defaultSize={40} minSize={20}>
+      <ResizablePanelGroup
+        orientation={effectiveOrientation}
+        defaultLayout={layout.defaultLayout}
+        onLayoutChanged={layout.onLayoutChanged}
+        className="flex-1 overflow-hidden"
+      >
+        <ResizablePanel
+          id="tutorial"
+          defaultSize={40}
+          minSize={20}
+          collapsible
+          collapsedSize={0}
+          panelRef={tutorialPanelRef}
+          onResize={(size) => setTutorialHidden(size.asPercentage === 0)}
+        >
           <div className="flex h-full flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto p-6">
               <article className="prose prose-sm dark:prose-invert max-w-none">
@@ -341,29 +410,51 @@ function TutorialPage() {
 
         <ResizableHandle withHandle />
 
-        <ResizablePanel defaultSize={60} minSize={30}>
+        <ResizablePanel id="terminal" defaultSize={60} minSize={30}>
           <div className="flex h-full flex-col p-2">
-            {launch.status === "ready" && busy !== "stop" && (
-              <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
-                <span className={`text-xs ${connTone}`}>{connLabel}</span>
-                <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="sm" onClick={resetSession} disabled={busy !== null}>
-                    <RotateCcwIcon className={busy === "reset" ? "size-3.5 animate-spin" : "size-3.5"} />
-                    Reset
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={stopSession}
-                    disabled={busy !== null}
-                    className="text-destructive hover:text-destructive"
-                  >
-                    <Trash2Icon className="size-3.5" />
-                    Stop
-                  </Button>
-                </div>
+            <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
+              <span className={`text-xs ${connTone}`}>
+                {launch.status === "ready" && busy !== "stop" ? connLabel : ""}
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={toggleTutorial}
+                  aria-label={tutorialHidden ? "Show tutorial" : "Hide tutorial"}
+                  title={tutorialHidden ? "Show tutorial" : "Hide tutorial"}
+                >
+                  {tutorialHidden ? <BookOpenIcon className="size-3.5" /> : <PanelLeftCloseIcon className="size-3.5" />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={toggleOrientation}
+                  aria-label={effectiveOrientation === "horizontal" ? "Stack vertically" : "Side by side"}
+                  title={effectiveOrientation === "horizontal" ? "Stack vertically" : "Side by side"}
+                >
+                  {effectiveOrientation === "horizontal" ? <Rows2Icon className="size-3.5" /> : <Columns2Icon className="size-3.5" />}
+                </Button>
+                {launch.status === "ready" && busy !== "stop" && (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={resetSession} disabled={busy !== null}>
+                      <RotateCcwIcon className={busy === "reset" ? "size-3.5 animate-spin" : "size-3.5"} />
+                      Reset
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={stopSession}
+                      disabled={busy !== null}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      <Trash2Icon className="size-3.5" />
+                      Stop
+                    </Button>
+                  </>
+                )}
               </div>
-            )}
+            </div>
             {busy === "stop" ? (
               <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2Icon className="size-4 animate-spin" />
