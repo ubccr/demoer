@@ -25,7 +25,18 @@ map $http_upgrade $connection_upgrade {
 
 upstream demoer_backend {
     server 127.0.0.1:${BACKEND_PORT};
-    keepalive 32;
+    # No `keepalive` pool here on purpose. A keepalive upstream REQUIRES
+    # `proxy_set_header Connection ""` (clear it) so nginx owns the connection
+    # lifecycle — but we send `Connection: $connection_upgrade` (= "close" for
+    # normal requests) to support WebSocket upgrades. Those two contradict: nginx
+    # pools a connection while telling the backend to close it, then reuses the
+    # half-closed fd and races the FIN — the next request gets mis-framed and the
+    # backend returns an intermittent 400 (nothing in the error log, since the fd
+    # looked valid). The backend is on localhost, so a fresh connection per
+    # request costs almost nothing. If you ever want the pool back, do it the
+    # supported way: add `keepalive 32` here AND set the map's '' case to "" so
+    # normal requests clear Connection, AND raise Node's server.keepAliveTimeout
+    # above nginx's idle timeout.
 }
 
 # --- Shared TLS (declared once, inherited by both HTTPS server blocks) ---
