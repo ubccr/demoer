@@ -9,6 +9,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { ClassEndWatcher } from "@/components/ClassEndWatcher";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { SessionProvider } from "@/lib/session-context";
+import { ThemeProvider } from "~/components/theme-provider";
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -32,15 +33,17 @@ function RootComponent() {
 
   return (
     <SessionProvider>
-      <ClassEndWatcher />
-      <SidebarProvider>
-        <AppSidebar />
-        <SidebarInset className="h-svh overflow-hidden">
-          <ImpersonationBanner />
-          <Outlet />
-        </SidebarInset>
-        <Toaster />
-      </SidebarProvider>
+      <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
+        <ClassEndWatcher />
+        <SidebarProvider>
+          <AppSidebar />
+          <SidebarInset className="h-svh overflow-hidden">
+            <ImpersonationBanner />
+            <Outlet />
+          </SidebarInset>
+          <Toaster />
+        </SidebarProvider>
+      </ThemeProvider>
     </SessionProvider>
   );
 }

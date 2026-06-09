@@ -50,6 +50,7 @@ import {
   Trash2Icon,
   Loader2Icon,
 } from "lucide-react";
+import { ModeToggle } from "./mode-toggle";
 
 function buildProxyUrl(
   service: string,
@@ -462,12 +463,18 @@ export function AppSidebar() {
         )}
         <SidebarSeparator className="mx-0" />
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton onClick={toggleSidebar} tooltip="Toggle sidebar">
-              <PanelLeftIcon className="size-4" />
-              <span>Collapse</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
+          <div className="flex justify-between">
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={toggleSidebar}
+                tooltip="Toggle sidebar"
+              >
+                <PanelLeftIcon className="size-4" />
+                <span>Collapse</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <ModeToggle />
+          </div>
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
