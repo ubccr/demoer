@@ -1,30 +1,33 @@
-import { Outlet, createRootRoute, ScrollRestoration, useRouterState } from "@tanstack/react-router"
-import { Toaster } from "@/components/ui/sonner"
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
-import { AppSidebar } from "@/components/AppSidebar"
-import { ClassEndWatcher } from "@/components/ClassEndWatcher"
-import { ImpersonationBanner } from "@/components/ImpersonationBanner"
-import { SessionProvider } from "@/lib/session-context"
+import {
+  Outlet,
+  createRootRoute,
+  useRouterState,
+} from "@tanstack/react-router";
+import { Toaster } from "@/components/ui/sonner";
+import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/AppSidebar";
+import { ClassEndWatcher } from "@/components/ClassEndWatcher";
+import { ImpersonationBanner } from "@/components/ImpersonationBanner";
+import { SessionProvider } from "@/lib/session-context";
 
 export const Route = createRootRoute({
   component: RootComponent,
-})
+});
 
-// Auth pages render without the app chrome (sidebar).
-const BARE_ROUTES = new Set(["/login", "/join"])
+// Auth pages render without the sidebar.
+const BARE_ROUTES = new Set(["/login", "/join"]);
 
 function RootComponent() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const bare = BARE_ROUTES.has(pathname)
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const bare = BARE_ROUTES.has(pathname);
 
   if (bare) {
     return (
       <>
         <Outlet />
-        <ScrollRestoration />
         <Toaster />
       </>
-    )
+    );
   }
 
   return (
@@ -36,9 +39,8 @@ function RootComponent() {
           <ImpersonationBanner />
           <Outlet />
         </SidebarInset>
-        <ScrollRestoration />
         <Toaster />
       </SidebarProvider>
     </SessionProvider>
-  )
+  );
 }

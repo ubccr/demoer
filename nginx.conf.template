@@ -59,7 +59,14 @@ server {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    http2 on;
+    # HTTP/2 must stay OFF here. With http2 on, nginx advertises
+    # SETTINGS_ENABLE_CONNECT_PROTOCOL, so browsers (Chrome + Safari, RFC 8441)
+    # open the terminal WebSocket as an HTTP/2 Extended-CONNECT stream instead of
+    # a plain HTTP/1.1 socket. nginx can't proxy that to the HTTP/1.1 backend, so
+    # it rejects the stream with 400 — and every API request multiplexed on the
+    # same h2 connection gets 400'd alongside it. Over HTTP/1.1 the WebSocket
+    # upgrade (see location /ws/ below) works correctly.
+    http2 off;
     server_name ${DOMAIN};
 
     # WebSocket: terminal sessions (upgrade headers inherited from http level)
@@ -70,8 +77,10 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    # Server-Sent Events: live sidebar/session updates
-    location = /api/sessions/events {
+    # Server-Sent Events: live sidebar/session updates (/api/sessions/events)
+    # and per-launch progress streams (/api/sessions/launch/<id>/events). Both
+    # must skip proxy buffering or events arrive late / in bursts.
+    location ~ ^/api/sessions(/launch/[^/]+)?/events$ {
         proxy_pass http://demoer_backend;
         proxy_buffering off;         # critical: don't buffer the stream
         proxy_cache off;
@@ -101,7 +110,10 @@ server {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
-    http2 on;
+    # Off for the same reason as the main server: tutorials can expose WebSocket
+    # services, and HTTP/2 would push browsers onto Extended-CONNECT and break
+    # them. See the note on the main server block above.
+    http2 off;
     server_name *.${DOMAIN};
 
     location / {

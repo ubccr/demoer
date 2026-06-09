@@ -50,8 +50,7 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
     term.loadAddon(new WebLinksAddon())
     term.open(containerRef.current!)
     const el = containerRef.current!
-    const isVisible = el.offsetWidth > 0 && el.offsetHeight > 0
-    if (isVisible) fitAddon.fit()
+    let disposed = false
 
     // Connect directly to backend WebSocket
     const backendHost = import.meta.env.DEV ? (import.meta.env.VITE_BACKEND_HOST || "localhost:3001") : window.location.host
@@ -60,17 +59,33 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
     if (service) wsUrl += `&service=${encodeURIComponent(service)}`
     const ws = new WebSocket(wsUrl)
     ws.binaryType = "arraybuffer"
-    let hasSentInitialResize = false
-    let disposed = false
     onStatusRef.current?.("connecting")
+
+    // Fit to the container and tell the PTY the new size. The column count
+    // depends on the measured character width, so this must run with the real
+    // monospace font loaded (see fonts.ready below) — otherwise xterm measures
+    // a narrower fallback glyph, computes too many columns, and the shell emits
+    // lines wider than the viewport that get clipped instead of wrapped.
+    const fitAndResize = () => {
+      if (disposed) return
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) return
+      fitAddon.fit()
+      if (ws.readyState === WebSocket.OPEN) {
+        const { cols, rows } = term
+        ws.send(JSON.stringify({ type: "resize", cols, rows }))
+      }
+    }
+
+    fitAndResize()
+    // Refit once the custom terminal font finishes loading; the initial fit may
+    // have measured a fallback font and chosen the wrong column count.
+    document.fonts.ready.then(fitAndResize)
 
     ws.onopen = () => {
       if (!disposed) onStatusRef.current?.("open")
-      if (isVisible) {
-        const { cols, rows } = term
-        ws.send(JSON.stringify({ type: "resize", cols, rows }))
-        hasSentInitialResize = true
-      }
+      // Re-fit on connect: the size measured at mount may predate the font load,
+      // and the PTY needs the authoritative dimensions before output starts.
+      fitAndResize()
     }
 
     ws.onmessage = (e) => {
@@ -103,18 +118,7 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
       if (ws.readyState === WebSocket.OPEN) ws.send(data)
     })
 
-    const observer = new ResizeObserver(() => {
-      const el = containerRef.current
-      if (!el || el.offsetWidth === 0 || el.offsetHeight === 0) return
-      fitAddon.fit()
-      if (ws.readyState === WebSocket.OPEN) {
-        const { cols, rows } = term
-        if (!hasSentInitialResize) {
-          hasSentInitialResize = true
-        }
-        ws.send(JSON.stringify({ type: "resize", cols, rows }))
-      }
-    })
+    const observer = new ResizeObserver(() => fitAndResize())
     observer.observe(el)
 
     return () => {
