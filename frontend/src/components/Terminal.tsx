@@ -66,6 +66,28 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
     const el = containerRef.current!;
     let disposed = false;
 
+    // `clear` erases the visible screen but leaves the scrollback, so old output
+    // stays scrolled above. Detect a full-screen erase and also drop the
+    // scrollback for a true clean slate. The sequence varies by `clear` impl:
+    //   - ncurses: CSI 2 J (erase whole display)
+    //   - busybox: "\e[H\e[J" — cursor home, then CSI 0 J (erase below) from the
+    //     top-left, which clears the whole screen
+    // So treat mode 2, or mode 0 issued from the home position, as a full clear.
+    // Only on the normal buffer — full-screen apps (vim, less, …) repaint on the
+    // alternate buffer (no scrollback). We return false so xterm still erases.
+    const clearHandler = term.parser.registerCsiHandler({ final: "J" }, (params) => {
+      const mode = typeof params[0] === "number" ? params[0] : 0;
+      const buf = term.buffer.active;
+      const clearsWholeScreen =
+        mode === 2 || (mode === 0 && buf.cursorX === 0 && buf.cursorY === 0);
+      if (clearsWholeScreen && buf.type === "normal") {
+        queueMicrotask(() => {
+          if (!disposed) term.clear();
+        });
+      }
+      return false;
+    });
+
     // Connect directly to backend WebSocket
     const backendHost = import.meta.env.DEV
       ? import.meta.env.VITE_BACKEND_HOST || "localhost:3001"
@@ -141,6 +163,7 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
       // Suppress status callbacks during teardown so onclose doesn't call
       // setState on an unmounting parent.
       disposed = true;
+      clearHandler.dispose();
       ws.close();
       term.dispose();
       observer.disconnect();

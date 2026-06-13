@@ -1,0 +1,1 @@
+import{ai as e}from"./index-BzYvdqw9.js";const r=()=>e.jsx("div",{className:"flex h-screen items-center justify-center",children:e.jsx("p",{className:"text-center text-destructive",children:"Failed to load tutorials"})});export{r as errorComponent};
