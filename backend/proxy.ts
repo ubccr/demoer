@@ -4,7 +4,7 @@ import * as tls from "node:tls";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { Agent } from "undici";
-import { getActiveOrPendingSession, getSessionByShortId } from "./sessions.js";
+import { getSession, getSessionByShortId } from "./sessions.js";
 import { getContainerHostPort } from "./docker.js";
 import { proxyLog as log } from "./debug.js";
 import type { ResolvedTarget } from "./types.js";
@@ -35,7 +35,7 @@ async function resolveTarget(
   portStr: string,
   restPath: string,
 ): Promise<ResolvedTarget | { error: string; status: number }> {
-  const session = getActiveOrPendingSession(sessionId);
+  const session = getSession(sessionId);
   if (!session) return { error: "Session not found", status: 404 };
 
   const containerId = session.containers.get(service);
@@ -117,6 +117,13 @@ async function isHttpToHttpsMismatch(res: Response): Promise<boolean> {
   }
 }
 
+// Flip a target between http and https and remember the choice for future
+// requests to the same host:port.
+function flipProtocol(target: ResolvedTarget): void {
+  target.protocol = target.protocol === "http" ? "https" : "http";
+  protocolCache.set(`${target.host}:${target.port}`, target.protocol);
+}
+
 // --- HTTP proxy ---
 
 async function proxyFetch(
@@ -139,6 +146,44 @@ async function proxyFetch(
   return fetch(targetUrl, fetchOpts);
 }
 
+/**
+ * Fetch from the upstream, flipping http↔https once when the failure looks
+ * like a protocol mismatch (TLS handshake error, or nginx's 400 "plain HTTP
+ * to HTTPS port" body). The flip is cached so later requests start right.
+ * A request with a body can't be retried — its stream was consumed by the
+ * first attempt — so those failures propagate as-is.
+ */
+async function fetchUpstreamWithProtocolFallback(
+  target: ResolvedTarget,
+  method: string,
+  headers: Headers,
+  body: ReadableStream<Uint8Array> | null,
+  query: string,
+): Promise<Response> {
+  const canRetry = body === null;
+  try {
+    const upstream = await proxyFetch(target, method, headers, body, query);
+    if (
+      canRetry &&
+      target.protocol === "http" &&
+      (await isHttpToHttpsMismatch(upstream))
+    ) {
+      log.info({ target }, "upstream wants HTTPS, retrying");
+      flipProtocol(target);
+      return proxyFetch(target, method, headers, body, query);
+    }
+    return upstream;
+  } catch (err) {
+    if (!canRetry || !isTlsError(err)) throw err;
+    flipProtocol(target);
+    log.info(
+      { target, to: target.protocol },
+      "host proxy protocol flip, retrying",
+    );
+    return proxyFetch(target, method, headers, body, query);
+  }
+}
+
 // --- Host-based proxy ---
 
 const escapedDomain = PROXY_HOST_DOMAIN.replace(/\./g, "\\.");
@@ -150,9 +195,9 @@ const HOST_RE = new RegExp(
 function parseProxyHost(
   host: string,
 ): { service: string; portStr: string; shortId: string } | null {
-  const hostname = host.split(":")[0];
+  const hostname = host.split(":")[0] ?? "";
   const match = hostname.match(HOST_RE);
-  if (!match) return null;
+  if (!match?.[1] || !match[2] || !match[3]) return null;
   return { service: match[1], portStr: match[2], shortId: match[3] };
 }
 
@@ -212,51 +257,15 @@ export async function hostProxyMiddleware(c: Context, next: Next) {
   );
 
   try {
-    let upstream = await proxyFetch(target, c.req.method, headers, body, query);
-
-    if (target.protocol === "http" && (await isHttpToHttpsMismatch(upstream))) {
-      log.info(
-        { sessionId, service: parsed.service, port: target.port },
-        "upstream wants HTTPS, retrying",
-      );
-      target.protocol = "https";
-      protocolCache.set(`${target.host}:${target.port}`, "https");
-      upstream = await proxyFetch(target, c.req.method, headers, body, query);
-    }
-
+    const upstream = await fetchUpstreamWithProtocolFallback(
+      target,
+      c.req.method,
+      headers,
+      body,
+      query,
+    );
     return forwardResponse(upstream);
   } catch (err) {
-    if (isTlsError(err)) {
-      const newProto = target.protocol === "http" ? "https" : "http";
-      log.info(
-        {
-          sessionId,
-          service: parsed.service,
-          port: target.port,
-          from: target.protocol,
-          to: newProto,
-        },
-        "host proxy protocol flip, retrying",
-      );
-      target.protocol = newProto as "http" | "https";
-      protocolCache.set(`${target.host}:${target.port}`, target.protocol);
-      try {
-        const upstream = await proxyFetch(
-          target,
-          c.req.method,
-          headers,
-          body,
-          query,
-        );
-        return forwardResponse(upstream);
-      } catch (retryErr) {
-        log.error(
-          { err: retryErr, protocol: target.protocol },
-          "host proxy retry failed",
-        );
-        return c.json({ error: "Upstream unreachable" }, 502);
-      }
-    }
     log.error({ err, protocol: target.protocol }, "host proxy fetch failed");
     return c.json({ error: "Upstream unreachable" }, 502);
   }
@@ -325,31 +334,24 @@ export async function handleHostProxyUpgrade(
   });
 
   upstream.on("error", (err) => {
-    if (isTlsError(err)) {
-      const newProto = target.protocol === "http" ? "https" : "http";
-      log.info(
-        {
-          sessionId,
-          service: parsed.service,
-          from: target.protocol,
-          to: newProto,
-        },
-        "host WS protocol flip, retrying",
-      );
-      target.protocol = newProto as "http" | "https";
-      protocolCache.set(`${target.host}:${target.port}`, target.protocol);
-
-      const retry = connectUpstream(target, (sock) => {
-        pipeUpgrade(sock, req, socket, head, target);
-      });
-      retry.on("error", (retryErr) => {
-        log.error({ err: retryErr }, "host proxy WS retry upstream error");
-        socket.end();
-      });
+    if (!isTlsError(err)) {
+      log.error({ err }, "host proxy WS upstream error");
+      socket.end();
       return;
     }
-    log.error({ err }, "host proxy WS upstream error");
-    socket.end();
+    // Protocol mismatch — flip http↔https and reconnect once.
+    flipProtocol(target);
+    log.info(
+      { sessionId, service: parsed.service, to: target.protocol },
+      "host WS protocol flip, retrying",
+    );
+    const retry = connectUpstream(target, (sock) => {
+      pipeUpgrade(sock, req, socket, head, target);
+    });
+    retry.on("error", (retryErr) => {
+      log.error({ err: retryErr }, "host proxy WS retry upstream error");
+      socket.end();
+    });
   });
 
   socket.on("error", (err) => {
@@ -412,6 +414,7 @@ function pipeUpgrade(
   for (let i = 0; i < req.rawHeaders.length; i += 2) {
     const key = req.rawHeaders[i];
     const val = req.rawHeaders[i + 1];
+    if (key === undefined || val === undefined) continue;
     if (key.toLowerCase() === "host") {
       reqLine += `Host: ${target.host}:${target.port}\r\n`;
     } else {

@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { serve } from "@hono/node-server";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import type { Duplex } from "node:stream";
@@ -13,7 +15,6 @@ import {
     resizeExec,
     composeUp,
     getSessionContainers,
-    getContainerPublishedPorts,
 } from "./docker.js";
 import {
     createPendingSession,
@@ -32,15 +33,17 @@ import {
     subscribeSessionEvents,
     sessionShortId,
     getSessionOwner,
+    discoverExposedPorts,
 } from "./sessions.js";
 import type {
     PendingSession,
-    ExposedPort,
     ProxyConfig,
     SessionResponse,
     SessionInfoResponse,
     MineSessionResponse,
 } from "./types.js";
+import { createRateLimiter } from "./rate-limit.js";
+import { createWakeLatch } from "./sse.js";
 import { listTutorials, getTutorial, getSessionInfo } from "./tutorials.js";
 import { getStatus } from "./status.js";
 import { auth, canTeach, isStudent } from "./auth.js";
@@ -87,6 +90,7 @@ await closeStaleOpenTutorialSessions().catch((err) =>
 
 const CLASS_SWEEP_INTERVAL_MS = 30_000;
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
+const SSE_HEARTBEAT_MS = 25_000;
 
 // End classes whose expiry has passed: revoke student sessions + tear down containers.
 async function sweepExpiredClasses(): Promise<void> {
@@ -105,6 +109,24 @@ const port = Number(process.env.BACKEND_PORT) || 3001;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
 const WS_OPEN = 1;
+
+// Only the configured frontend and (when host proxying is on) the proxy
+// domain + its per-session subdomains may make credentialed cross-origin
+// requests. Everything else is rejected — reflecting arbitrary origins with
+// credentials enabled would let any website act as a logged-in user.
+function isAllowedOrigin(origin: string): boolean {
+    if (origin === FRONTEND_URL) return true;
+    if (!PROXY_HOST_ENABLED) return false;
+    try {
+        const { hostname } = new URL(origin);
+        return (
+            hostname === PROXY_HOST_DOMAIN ||
+            hostname.endsWith(`.${PROXY_HOST_DOMAIN}`)
+        );
+    } catch {
+        return false;
+    }
+}
 
 function buildProxyConfig(sessionId: string): ProxyConfig {
     return {
@@ -128,21 +150,12 @@ if (PROXY_HOST_ENABLED) {
     app.use("*", hostProxyMiddleware);
 }
 
-// CORS middleware
+// CORS middleware. Same-origin requests carry no Origin header and bypass
+// CORS entirely; for cross-origin ones, only allow-listed origins are echoed.
 app.use(
     "/api/*",
     cors({
-        origin: (origin) => {
-            if (origin) {
-                if (
-                    PROXY_HOST_ENABLED &&
-                    origin.endsWith(`.${PROXY_HOST_DOMAIN}`)
-                )
-                    return origin;
-                return origin;
-            }
-            return FRONTEND_URL;
-        },
+        origin: (origin) => (isAllowedOrigin(origin) ? origin : null),
         allowMethods: ["GET", "POST", "OPTIONS"],
         allowHeaders: ["Content-Type", "Authorization", "Cookie"],
         credentials: true,
@@ -232,8 +245,24 @@ app.get("/api/me", async (c) => {
 
 // --- Class routes ---
 
+// Best-effort client identity for rate limiting: first X-Forwarded-For hop
+// when behind the reverse proxy, else the socket address.
+function clientKey(c: Context): string {
+    const forwarded = c.req.header("x-forwarded-for");
+    const firstHop = forwarded?.split(",")[0]?.trim();
+    if (firstHop) return firstHop;
+    return getConnInfo(c).remote.address ?? "unknown";
+}
+
+// Joining is unauthenticated and the invite code is short — rate-limit it so
+// codes can't be brute-forced.
+const joinRateLimiter = createRateLimiter({ windowMs: 60_000, max: 15 });
+
 // Public: join a class with an invite code (mints/resumes a student session).
 app.post("/api/classes/join", async (c) => {
+    if (!joinRateLimiter(clientKey(c))) {
+        return c.json({ error: "Too many attempts — try again shortly" }, 429);
+    }
     const body = (await c.req.json().catch(() => ({}))) as { code?: string };
     const result = await joinClass(String(body.code ?? ""), c.req.raw.headers);
     if (result.setCookie) c.header("Set-Cookie", result.setCookie);
@@ -338,18 +367,16 @@ app.get("/api/sessions/events", async (c) => {
     const userId = user.id;
 
     return streamSSE(c, async (stream) => {
-        let pending = false;
-        let wake: (() => void) | null = null;
+        const latch = createWakeLatch();
+        let changed = false;
         const unsubscribe = subscribeSessionEvents((uid) => {
             if (uid !== userId) return;
-            pending = true;
-            wake?.();
-            wake = null;
+            changed = true;
+            latch.signal();
         });
         stream.onAbort(() => {
             unsubscribe();
-            wake?.();
-            wake = null;
+            latch.signal();
         });
 
         // Prompt an initial load so the client is in sync on connect.
@@ -357,27 +384,19 @@ app.get("/api/sessions/events", async (c) => {
 
         try {
             while (!stream.aborted) {
-                // Flush a pending change first (covers events that arrived between
-                // iterations, before we started awaiting again).
-                if (pending) {
-                    pending = false;
+                // Flush a change first (covers events that arrived while we
+                // were writing rather than waiting).
+                if (changed) {
+                    changed = false;
                     await stream.writeSSE({
                         event: "sessions",
                         data: "changed",
                     });
                     continue;
                 }
-                // Wait for the next change or the heartbeat interval. The inner
-                // pending re-check closes the gap between this check and assigning wake.
-                await Promise.race([
-                    new Promise<void>((resolve) => {
-                        wake = resolve;
-                        if (pending) resolve();
-                    }),
-                    stream.sleep(25_000),
-                ]);
+                await latch.wait(SSE_HEARTBEAT_MS);
                 if (stream.aborted) break;
-                if (!pending)
+                if (!changed)
                     await stream.writeSSE({ event: "ping", data: "" });
             }
         } finally {
@@ -397,46 +416,37 @@ app.get("/api/sessions/launch/:launchId/events", async (c) => {
     const launchId = c.req.param("launchId");
 
     return streamSSE(c, async (stream) => {
+        const latch = createWakeLatch();
         let queue: LaunchEvent[] = [];
-        let wake: (() => void) | null = null;
         const unsubscribe = subscribeLaunch(launchId, (ev) => {
             queue.push(ev);
-            wake?.();
-            wake = null;
+            latch.signal();
         });
         stream.onAbort(() => {
             unsubscribe();
-            wake?.();
-            wake = null;
+            latch.signal();
         });
+
+        const isTerminal = (ev: LaunchEvent) =>
+            ev.kind === "progress" &&
+            (ev.phase === "ready" || ev.phase === "error");
 
         try {
             while (!stream.aborted) {
                 if (queue.length) {
                     const batch = queue;
                     queue = [];
-                    let terminal = false;
                     for (const ev of batch) {
                         await stream.writeSSE({
                             event: ev.kind,
                             data: JSON.stringify(ev),
                         });
-                        if (
-                            ev.kind === "progress" &&
-                            (ev.phase === "ready" || ev.phase === "error")
-                        )
-                            terminal = true;
                     }
-                    if (terminal) break; // launch finished — close the stream
+                    // Launch finished — close the stream.
+                    if (batch.some(isTerminal)) break;
                     continue;
                 }
-                await Promise.race([
-                    new Promise<void>((resolve) => {
-                        wake = resolve;
-                        if (queue.length) resolve();
-                    }),
-                    stream.sleep(25_000),
-                ]);
+                await latch.wait(SSE_HEARTBEAT_MS);
                 if (stream.aborted) break;
                 if (!queue.length)
                     await stream.writeSSE({ event: "ping", data: "" });
@@ -447,10 +457,26 @@ app.get("/api/sessions/launch/:launchId/events", async (c) => {
     });
 });
 
+// Fail-closed access check for a single session: the caller must be its owner
+// or staff. Returns the error to send, or null when access is granted.
+function checkSessionAccess(
+    user: AuthUser,
+    sessionId: string,
+): { error: string; status: 403 | 404 } | null {
+    if (!getSession(sessionId)) return { error: "not found", status: 404 };
+    const owner = getSessionOwner(sessionId);
+    if (owner !== user.id && !canTeach(user))
+        return { error: "forbidden", status: 403 };
+    return null;
+}
+
 app.get("/api/sessions/:id", (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const session = getSession(id);
-    if (!session) return c.json(null, 404);
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const session = getSession(id)!;
     const response: SessionInfoResponse = {
         services: session.serviceNames,
         primary: session.primaryService,
@@ -466,9 +492,8 @@ app.post("/api/sessions/:id/reset", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const owner = getSessionOwner(id);
-    if (owner && owner !== user.id && !canTeach(user))
-        return c.json({ error: "forbidden" }, 403);
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
     try {
         const ok = await resetSession(id);
         if (!ok) return c.json({ error: "Session not found" }, 404);
@@ -493,9 +518,8 @@ app.post("/api/sessions/:id/delete", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const owner = getSessionOwner(id);
-    if (owner && owner !== user.id && !canTeach(user))
-        return c.json({ error: "forbidden" }, 403);
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
     try {
         await deleteSession(id);
         return c.json({ ok: true });
@@ -517,208 +541,208 @@ app.post("/api/sessions/mine/teardown", async (c) => {
     return c.json({ ok: true });
 });
 
+// Progress fan-out for a launch: publishes to the client-supplied launchId
+// channel AND, once it exists, the durable sessionId channel (whose replay lets
+// a client that navigates away and returns mid-creation pick the stream back
+// up by sessionId). Consecutive identical coarse messages are deduped; raw
+// compose output is always forwarded.
+interface LaunchEmitter {
+    addChannel(id: string): void;
+    emit(ev: LaunchEvent): void;
+}
+
+function createLaunchEmitter(launchId: string | undefined): LaunchEmitter {
+    const channelIds = new Set<string>();
+    if (launchId) channelIds.add(launchId);
+    let lastMessage = "";
+    return {
+        addChannel(id) {
+            channelIds.add(id);
+        },
+        emit(ev) {
+            if (channelIds.size === 0) return;
+            if (ev.kind === "progress") {
+                if (ev.message === lastMessage) return;
+                lastMessage = ev.message;
+            }
+            for (const id of channelIds) publishLaunch(id, ev);
+        },
+    };
+}
+
+// Dedupe: if the caller already has a live session for this tutorial, return
+// it (the terminal WS connect auto-resumes a suspended/stopped one) instead of
+// spawning a duplicate set of containers.
+async function resumeExistingSession(
+    userId: string,
+    slug: string,
+    progress: LaunchEmitter,
+): Promise<SessionResponse | null> {
+    const existing = await findUserSessionForSlug(userId, slug);
+    if (!existing) return null;
+
+    sessionLog.info(
+        { sessionId: existing.id, slug, status: existing.status },
+        "resuming existing session",
+    );
+    // Only signal ready if it actually is; a still-"creating" dedupe hit means
+    // another launch is in flight — the client follows its sessionId stream.
+    if (existing.status === "running") {
+        progress.emit({
+            kind: "progress",
+            phase: "ready",
+            message: "Session ready",
+        });
+    }
+    return {
+        sessionId: existing.id,
+        services: existing.serviceNames,
+        primary: existing.primaryService,
+        exposedPorts: existing.exposedPorts,
+        proxyConfig: buildProxyConfig(existing.id),
+        status: existing.status,
+    };
+}
+
+// Create a brand-new session: persist a "creating" row, bring the compose
+// project up while streaming progress, then promote it to "running".
+// Returns null when the slug has no launchable tutorial.
+async function startNewSession(
+    userId: string,
+    slug: string,
+    ownerClassId: string | undefined,
+    progress: LaunchEmitter,
+): Promise<SessionResponse | null> {
+    const info = getSessionInfo(slug);
+    if (!info) return null;
+
+    const sessionId = crypto.randomUUID();
+    sessionLog.info({ sessionId, slug }, "creating session");
+
+    // Persist the session as "creating" up front so it shows in the sidebar
+    // immediately (with a spinner) while images pull and containers come up,
+    // rather than only appearing once everything is ready.
+    await createPendingSession(sessionId, {
+        composePath: info.composePath,
+        slug,
+        shells: info.shells,
+        primaryService: info.primary,
+        serviceNames: info.serviceNames,
+        containers: new Map(),
+        portCache: new Map(),
+        exposedPorts: [],
+        userId,
+        classId: ownerClassId,
+    });
+    progress.addChannel(sessionId); // mirror progress to the durable sessionId stream
+    progress.emit({
+        kind: "progress",
+        phase: "pulling",
+        message: "Preparing session…",
+    });
+
+    // Start all services via docker compose, streaming the raw pull/extract/
+    // start output (terminal-style) plus coarse phase messages to the user.
+    try {
+        await composeUp(sessionId, info.composePath, slug, (line) => {
+            progress.emit({ kind: "output", line });
+            const ev = parseComposeLine(line);
+            if (ev) progress.emit(ev);
+        });
+    } catch (composeErr) {
+        // Drop the half-created "creating" row so it doesn't linger in the sidebar.
+        await deleteSession(sessionId).catch(() => {
+            /* best-effort cleanup */
+        });
+        throw composeErr;
+    }
+    sessionLog.info({ sessionId }, "containers started");
+
+    const containers = await getSessionContainers(sessionId);
+    if (containers.size === 0) {
+        sessionLog.warn({ sessionId }, "no containers found after composeUp");
+    }
+
+    const exposedPorts = await discoverExposedPorts(containers);
+    sessionLog.debug({ sessionId, exposedPorts }, "discovered exposed ports");
+
+    // Flip the session to running with its real containers + published ports.
+    await markSessionRunning(sessionId, containers, exposedPorts);
+
+    // Track the launch for the teacher's class view (students only).
+    if (ownerClassId) {
+        await recordTutorialStart({
+            classId: ownerClassId,
+            userId,
+            slug,
+            liveSessionId: sessionId,
+        });
+    }
+
+    sessionLog.info(
+        {
+            sessionId,
+            services: info.serviceNames.length,
+            exposedPorts: exposedPorts.length,
+        },
+        "session ready",
+    );
+    progress.emit({ kind: "progress", phase: "ready", message: "Session ready" });
+
+    return {
+        sessionId,
+        services: info.serviceNames,
+        primary: info.primary,
+        exposedPorts,
+        proxyConfig: buildProxyConfig(sessionId),
+        status: "running",
+    };
+}
+
 app.post("/api/sessions", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+
     // Optional client-supplied launchId: the browser opens an SSE on it first,
     // then POSTs here so we can stream coarse progress while containers come up.
-    let launchId: string | undefined;
-    let lastMsg = "";
-    // Publish progress to every active channel: the client-supplied launchId AND,
-    // once it exists, the durable sessionId. The sessionId channel (with replay)
-    // lets a client that navigates away and returns mid-creation pick the stream
-    // back up by sessionId.
-    const channelIds = new Set<string>();
-    const emit = (ev: LaunchEvent) => {
-        if (channelIds.size === 0) return;
-        // Dedupe consecutive identical coarse messages; always forward raw output.
-        if (ev.kind === "progress") {
-            if (ev.message === lastMsg) return;
-            lastMsg = ev.message;
-        }
-        for (const id of channelIds) publishLaunch(id, ev);
-    };
+    const body = (await c.req.json().catch(() => null)) as {
+        slug?: string;
+        launchId?: string;
+    } | null;
+    if (!body?.slug) return c.json({ error: "slug is required" }, 400);
+    const { slug, launchId } = body;
 
+    sessionLog.info({ slug, userId: user.id, launchId }, "POST /api/sessions");
+
+    // Class students may only launch tutorials in their active class (and the
+    // launch is tracked). Registered users/teachers/admins can launch anything.
+    let ownerClassId: string | undefined;
+    if (isStudent(user)) {
+        const enr = await getActiveEnrollmentForUser(user.id);
+        if (!enr || !enr.class.tutorialSlugs.includes(slug)) {
+            return c.json({ error: "Tutorial not available in your class" }, 403);
+        }
+        ownerClassId = enr.class.id;
+    }
+
+    const progress = createLaunchEmitter(launchId);
     try {
-        const user = c.get("user");
-        if (!user) return c.json({ error: "unauthorized" }, 401);
+        const resumed = await resumeExistingSession(user.id, slug, progress);
+        if (resumed) return c.json(resumed);
 
-        const body = (await c.req.json()) as {
-            slug: string;
-            launchId?: string;
-        };
-        launchId = body.launchId;
-        if (launchId) channelIds.add(launchId);
-        sessionLog.info(
-            { slug: body.slug, userId: user.id, launchId },
-            "POST /api/sessions",
+        const created = await startNewSession(
+            user.id,
+            slug,
+            ownerClassId,
+            progress,
         );
-        if (!body.slug) {
-            return c.json({ error: "slug is required" }, 400);
+        if (!created) {
+            return c.json({ error: `Tutorial "${slug}" not found` }, 404);
         }
-
-        // Class students may only launch tutorials in their active class (and the
-        // launch is tracked). Registered users/teachers/admins can launch anything.
-        let ownerClassId: string | undefined;
-        if (isStudent(user)) {
-            const enr = await getActiveEnrollmentForUser(user.id);
-            if (!enr || !enr.class.tutorialSlugs.includes(body.slug)) {
-                return c.json(
-                    { error: "Tutorial not available in your class" },
-                    403,
-                );
-            }
-            ownerClassId = enr.class.id;
-        }
-
-        // Dedupe: if the caller already has a live session for this tutorial,
-        // return it (the terminal WS connect auto-resumes a suspended/stopped one)
-        // instead of spawning a duplicate set of containers.
-        const existing = await findUserSessionForSlug(user.id, body.slug);
-        if (existing) {
-            sessionLog.info(
-                {
-                    sessionId: existing.id,
-                    slug: body.slug,
-                    status: existing.status,
-                },
-                "resuming existing session",
-            );
-            // Only signal ready if it actually is; a still-"creating" dedupe hit means
-            // another launch is in flight — the client will follow its sessionId stream.
-            if (existing.status === "running") {
-                emit({
-                    kind: "progress",
-                    phase: "ready",
-                    message: "Session ready",
-                });
-            }
-            const response: SessionResponse = {
-                sessionId: existing.id,
-                services: existing.serviceNames,
-                primary: existing.primaryService,
-                exposedPorts: existing.exposedPorts,
-                proxyConfig: buildProxyConfig(existing.id),
-                status: existing.status,
-            };
-            return c.json(response);
-        }
-
-        const info = getSessionInfo(body.slug);
-        sessionLog.debug(
-            info
-                ? {
-                      composePath: info.composePath,
-                      primary: info.primary,
-                      serviceNames: info.serviceNames,
-                      data: info.shells,
-                  }
-                : {},
-            "getSessionInfo result",
-        );
-        if (!info) {
-            return c.json({ error: `Tutorial "${body.slug}" not found` }, 404);
-        }
-
-        const sessionId = crypto.randomUUID();
-        sessionLog.info({ sessionId, slug: body.slug }, "creating session");
-
-        // Persist the session as "creating" up front so it shows in the sidebar
-        // immediately (with a spinner) while images pull and containers come up,
-        // rather than only appearing once everything is ready.
-        await createPendingSession(sessionId, {
-            composePath: info.composePath,
-            slug: body.slug,
-            shells: info.shells,
-            primaryService: info.primary,
-            serviceNames: info.serviceNames,
-            containers: new Map(),
-            portCache: new Map(),
-            exposedPorts: [],
-            userId: user.id,
-            classId: ownerClassId,
-        });
-        channelIds.add(sessionId); // mirror progress to the durable sessionId stream
-        emit({
-            kind: "progress",
-            phase: "pulling",
-            message: "Preparing session…",
-        });
-
-        // Start all services via docker compose, streaming the raw pull/extract/
-        // start output (terminal-style) plus coarse phase messages to the user.
-        try {
-            await composeUp(sessionId, info.composePath, body.slug, (line) => {
-                emit({ kind: "output", line });
-                const ev = parseComposeLine(line);
-                if (ev) emit(ev);
-            });
-        } catch (composeErr) {
-            // Drop the half-created "creating" row so it doesn't linger in the sidebar.
-            await deleteSession(sessionId).catch(() => {
-                /* best-effort cleanup */
-            });
-            throw composeErr;
-        }
-        sessionLog.info({ sessionId }, "containers started");
-
-        // Get container IDs from Docker
-        const containers = await getSessionContainers(sessionId);
-        sessionLog.debug({ sessionId, data: containers }, "session containers");
-
-        if (containers.size === 0) {
-            sessionLog.warn(
-                { sessionId },
-                "no containers found after composeUp",
-            );
-        }
-
-        // Discover published ports from running containers
-        const exposedPorts: ExposedPort[] = [];
-        for (const [service, containerId] of containers) {
-            const ports = await getContainerPublishedPorts(containerId);
-            for (const port of ports) {
-                exposedPorts.push({ service, port });
-            }
-        }
-        sessionLog.debug(
-            { sessionId, exposedPorts },
-            "discovered exposed ports",
-        );
-
-        // Flip the session to running with its real containers + published ports.
-        await markSessionRunning(sessionId, containers, exposedPorts);
-
-        // Track the launch for the teacher's class view (students only).
-        if (ownerClassId) {
-            await recordTutorialStart({
-                classId: ownerClassId,
-                userId: user.id,
-                slug: body.slug,
-                liveSessionId: sessionId,
-            });
-        }
-
-        sessionLog.info(
-            {
-                sessionId,
-                services: info.serviceNames.length,
-                exposedPorts: exposedPorts.length,
-            },
-            "session ready",
-        );
-        emit({ kind: "progress", phase: "ready", message: "Session ready" });
-
-        const response: SessionResponse = {
-            sessionId,
-            services: info.serviceNames,
-            primary: info.primary,
-            exposedPorts,
-            proxyConfig: buildProxyConfig(sessionId),
-            status: "running",
-        };
-        return c.json(response);
+        return c.json(created);
     } catch (err) {
         sessionLog.error({ err, launchId }, "POST /api/sessions FAILED");
-        emit({
+        progress.emit({
             kind: "progress",
             phase: "error",
             message: "Failed to start session",
@@ -729,6 +753,23 @@ app.post("/api/sessions", async (c) => {
 
 // --- WebSocket route for terminal sessions ---
 
+// Browsers attach cookies to cross-site WebSocket handshakes, so the Origin
+// header must be vetted explicitly (CORS does not apply to WS). Same-origin
+// and allow-listed origins pass; requests without an Origin (non-browser
+// clients) are allowed through to the cookie auth check below.
+function isAllowedWsOrigin(
+    origin: string | undefined,
+    requestHost: string | undefined,
+): boolean {
+    if (!origin) return true;
+    try {
+        if (requestHost && new URL(origin).host === requestHost) return true;
+    } catch {
+        return false;
+    }
+    return isAllowedOrigin(origin);
+}
+
 app.get(
     "/ws/session",
     async (c, next) => {
@@ -736,6 +777,14 @@ app.get(
         const service = c.req.query("service");
         wsLog.info({ sessionId, service }, "WebSocket upgrade request");
         if (!sessionId) return c.text("Missing session ID", 400);
+
+        if (!isAllowedWsOrigin(c.req.header("origin"), c.req.header("host"))) {
+            wsLog.warn(
+                { sessionId, origin: c.req.header("origin") },
+                "terminal WS origin rejected",
+            );
+            return c.text("Forbidden", 403);
+        }
 
         // Require a valid auth session, and (if the terminal session has an owner)
         // require the caller to be that owner.
@@ -775,40 +824,27 @@ app.get(
     upgradeWebSocket((c) => {
         const session = c.get("pending");
         const sessionId = c.req.query("id")!;
-        const service = c.req.query("service");
+        const target = resolveTerminalTarget(session, c.req.query("service"));
         let handle: { execId: string; socket: Duplex } | null = null;
 
-        // Determine target container and shell
-        let targetContainerId: string | undefined;
-        let targetShell = "/bin/sh";
-
-        if (service && session.containers.has(service)) {
-            targetContainerId = session.containers.get(service);
-            targetShell = session.shells.get(service) || "/bin/sh";
-        } else {
-            // Default to primary service
-            targetContainerId = session.containers.get(session.primaryService);
-            targetShell =
-                session.shells.get(session.primaryService) || "/bin/sh";
-        }
         wsLog.debug(
             {
-                service: service || session.primaryService,
-                targetContainerId: targetContainerId?.slice(0, 12),
-                targetShell,
+                service: target.service,
+                targetContainerId: target.containerId?.slice(0, 12),
+                targetShell: target.shell,
             },
             "target resolved",
         );
 
         return {
             async onOpen(_event, ws) {
-                if (!targetContainerId) {
+                if (!target.containerId) {
                     wsLog.error("No container ID found for service");
                     ws.close();
                     return;
                 }
                 try {
-                    handle = await execSession(targetContainerId, targetShell);
+                    handle = await execSession(target.containerId, target.shell);
                     handle.socket.on("data", (chunk: Buffer) => {
                         if (ws.readyState === WS_OPEN)
                             ws.send(new Uint8Array(chunk));
@@ -826,15 +862,7 @@ app.get(
             onMessage(event) {
                 if (!handle) return;
                 if (typeof event.data === "string") {
-                    try {
-                        const msg = JSON.parse(event.data);
-                        if (msg.type === "resize") {
-                            resizeExec(handle.execId, msg.cols, msg.rows);
-                            return;
-                        }
-                    } catch {
-                        /* not JSON — raw terminal input, pass through */
-                    }
+                    if (handleResizeMessage(handle.execId, event.data)) return;
                     handle.socket.write(event.data);
                 } else {
                     handle.socket.write(Buffer.from(event.data as ArrayBuffer));
@@ -847,6 +875,53 @@ app.get(
         };
     }),
 );
+
+// The container + shell a terminal should attach to: the requested service if
+// it exists, otherwise the tutorial's primary service.
+function resolveTerminalTarget(
+    session: PendingSession,
+    requestedService: string | undefined,
+): { service: string; containerId: string | undefined; shell: string } {
+    // Only honor the requested service if it's terminal-attachable (present in
+    // shells). Services with demoer.exec=false are absent here, so a hand-crafted
+    // request for one falls back to the primary instead of exec'ing into it.
+    const service =
+        requestedService && session.shells.has(requestedService)
+            ? requestedService
+            : session.primaryService;
+    return {
+        service,
+        containerId: session.containers.get(service),
+        shell: session.shells.get(service) || "/bin/sh",
+    };
+}
+
+// Intercept a JSON resize control message ({"type":"resize",cols,rows}).
+// Returns true when the message was a resize (valid or not) and must not be
+// forwarded to the shell; anything else is raw terminal input.
+function handleResizeMessage(execId: string, data: string): boolean {
+    let msg: unknown;
+    try {
+        msg = JSON.parse(data);
+    } catch {
+        return false; // not JSON — raw terminal input
+    }
+    if (typeof msg !== "object" || msg === null) return false;
+    const { type, cols, rows } = msg as {
+        type?: unknown;
+        cols?: unknown;
+        rows?: unknown;
+    };
+    if (type !== "resize") return false;
+    const isDim = (n: unknown): n is number =>
+        typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 10_000;
+    if (isDim(cols) && isDim(rows)) {
+        resizeExec(execId, cols, rows).catch((err) =>
+            wsLog.debug({ err, execId }, "resize failed"),
+        );
+    }
+    return true;
+}
 
 // --- Static frontend (production build) ---
 // Serve the built SPA from the frontend dist dir. All /api and /ws routes above

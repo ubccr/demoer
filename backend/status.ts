@@ -36,7 +36,7 @@ interface DockerStats {
 function getHostStatus(): HostStatus {
   const memTotal = os.totalmem()
   const memFree = os.freemem()
-  const [l1, l5, l15] = os.loadavg()
+  const [l1 = 0, l5 = 0, l15 = 0] = os.loadavg()
   return {
     hostname: os.hostname(),
     platform: os.platform(),
@@ -168,7 +168,8 @@ export async function getStatus(): Promise<StatusResponse> {
   // Group containers into sessions (one compose project == one session/user).
   const byProject = new Map<string, ContainerStatus[]>()
   for (const c of demoer) {
-    const project = c.Labels![PROJECT_LABEL]
+    const project = c.Labels?.[PROJECT_LABEL]
+    if (!project) continue
     const stats = (c.Id && liveStats.get(c.Id)) || {
       memUsage: null,
       memLimit: null,

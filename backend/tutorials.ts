@@ -31,14 +31,26 @@ function isValidSlug(slug: string): boolean {
   return SLUG_RE.test(slug)
 }
 
+// Parse a YAML file, returning null (rather than throwing) when the file is
+// missing or malformed — one broken tutorial must not take down the listing.
+function loadYamlFile<T>(filePath: string, slug: string): T | null {
+  if (!fs.existsSync(filePath)) return null
+  try {
+    const parsed = yaml.load(fs.readFileSync(filePath, "utf-8"))
+    if (typeof parsed !== "object" || parsed === null) return null
+    return parsed as T
+  } catch (err) {
+    log.warn({ err, slug, filePath }, "failed to parse YAML file")
+    return null
+  }
+}
+
 function readConfig(slug: string): ConfigYaml | null {
   if (!isValidSlug(slug)) {
     log.warn({ slug }, "rejected invalid slug")
     return null
   }
-  const configPath = path.join(contentDir, slug, "config.yml")
-  if (!fs.existsSync(configPath)) return null
-  return yaml.load(fs.readFileSync(configPath, "utf-8")) as ConfigYaml
+  return loadYamlFile<ConfigYaml>(path.join(contentDir, slug, "config.yml"), slug)
 }
 
 export function listTutorials(): TutorialMeta[] {
@@ -71,15 +83,14 @@ export function getTutorial(slug: string): TutorialWithPages | null {
   const pages: TutorialPage[] = []
 
   if (fs.existsSync(tutorialDir)) {
+    // Pages are numbered markdown files ("1.md", "2.md", ...); anything else is ignored.
     const files = fs.readdirSync(tutorialDir)
-      .filter((f) => f.endsWith(".md"))
-      .sort((a, b) => parseInt(a) - parseInt(b))
+      .filter((f) => f.endsWith(".md") && Number.isFinite(parseInt(f, 10)))
+      .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
 
     for (const file of files) {
-      const pageNum = parseInt(file)
-      if (isNaN(pageNum)) continue
       const content = fs.readFileSync(path.join(tutorialDir, file), "utf-8")
-      pages.push({ page: pageNum, content })
+      pages.push({ page: parseInt(file, 10), content })
     }
   }
 
@@ -103,39 +114,41 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
 
   const composePath = path.join(contentDir, slug, "container")
   const composeFile = path.join(composePath, "docker-compose.yml")
-  log.debug({ composeFile }, "looking for compose file")
-  if (!fs.existsSync(composeFile)) {
-    log.debug({ composeFile }, "docker-compose.yml not found")
-    return null
-  }
-
-  const rawCompose = fs.readFileSync(composeFile, "utf-8")
-  log.trace({ rawCompose }, "docker-compose.yml contents")
-  const composeData = yaml.load(rawCompose) as ComposeYaml
+  const composeData = loadYamlFile<ComposeYaml>(composeFile, slug)
   if (!composeData?.services) {
-    log.debug("no services found in compose file")
+    log.debug({ composeFile }, "compose file missing or has no services")
     return null
   }
 
-  const serviceNames = Object.keys(composeData.services)
+  if (Object.keys(composeData.services).length === 0) {
+    log.debug({ composeFile }, "compose file has an empty services map")
+    return null
+  }
+
+  // A service opts out of terminal attachment with `labels: { demoer.exec: "false" }`.
+  // Such services still run (so they can back proxied ports), but never get a shell
+  // entry, never appear as a terminal tab, and can't be exec'd into over the WS.
+  const serviceNames: string[] = []
   const shells = new Map<string, string>()
-
   for (const [name, svc] of Object.entries(composeData.services)) {
-    const shell = svc.labels?.["demoer.shell"] || "/bin/sh"
-    shells.set(name, shell)
+    if (String(svc.labels?.["demoer.exec"] ?? "").toLowerCase() === "false") continue
+    serviceNames.push(name)
+    shells.set(name, svc.labels?.["demoer.shell"] || "/bin/sh")
   }
 
-  log.debug({
-    composePath,
-    primary: config.primary || serviceNames[0],
-    serviceNames,
-    data: shells,
-  }, "getSessionInfo resolved")
-
-  return {
-    composePath,
-    primary: config.primary || serviceNames[0],
-    serviceNames,
-    shells,
+  const [firstAttachable] = serviceNames
+  if (!firstAttachable) {
+    log.warn({ composeFile }, "every service sets demoer.exec=false — no attachable terminal")
+    return null
   }
+
+  // The primary (default) terminal must be an attachable service: honor
+  // config.primary when it is one, otherwise use the first attachable service.
+  const primary =
+    config.primary && serviceNames.includes(config.primary)
+      ? config.primary
+      : firstAttachable
+  log.debug({ composePath, primary, serviceNames, data: shells }, "getSessionInfo resolved")
+
+  return { composePath, primary, serviceNames, shells }
 }

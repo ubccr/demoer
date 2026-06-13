@@ -12,8 +12,8 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
   emailAndPassword: { enabled: true },
   session: {
-    // Class expiry is enforced separately (see classes.ts sweeper + requireActiveClass).
-    expiresIn: 1 * 60 * 60 * 24,
+    // 24 hours (seconds). Class expiry is enforced separately (see classes.ts sweeper).
+    expiresIn: 60 * 60 * 24,
   },
   trustedOrigins: [process.env.FRONTEND_URL || "http://localhost:3000"],
   advanced: { useSecureCookies: process.env.NODE_ENV === "production" },

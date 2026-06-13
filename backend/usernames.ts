@@ -1,10 +1,14 @@
+import { randomInt } from "node:crypto"
+
 // Invite codes use an unambiguous alphabet (no 0/O/1/I) so they're easy to read aloud.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
+// Invite codes gate class access, so they use crypto randomness — Math.random
+// is predictable enough to make guessing feasible.
 export function generateInviteCode(length = 6): string {
   let out = ""
   for (let i = 0; i < length; i++) {
-    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
+    out += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
   }
   return out
 }

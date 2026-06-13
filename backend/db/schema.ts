@@ -1,5 +1,5 @@
 import { sqliteTable, text, integer, uniqueIndex } from "drizzle-orm/sqlite-core"
-import type { ExposedPort } from "../types.js"
+import type { ExposedPort, SessionStatusValue } from "../types.js"
 
 // ---------------------------------------------------------------------------
 // better-auth core tables.
@@ -119,7 +119,7 @@ export const liveSession = sqliteTable("live_session", {
   serviceNames: text("service_names", { mode: "json" }).notNull().$type<string[]>(),
   shells: text("shells", { mode: "json" }).notNull().$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
-  status: text("status").notNull().default("running"), // running | suspended | stopped
+  status: text("status").notNull().default("running").$type<SessionStatusValue>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   lastActiveAt: integer("last_active_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 })

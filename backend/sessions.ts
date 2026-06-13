@@ -15,13 +15,11 @@ import {
 import { db, schema } from "./db/index.js"
 import { markTutorialEnded } from "./tracking.js"
 import { sessionLog as log } from "./debug.js"
-import type { PendingSession, ExposedPort } from "./types.js"
+import type { PendingSession, ExposedPort, SessionStatusValue } from "./types.js"
 
-export type { PendingSession }
+export type { PendingSession, SessionStatusValue }
 
 const { liveSession } = schema
-
-export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped"
 
 // Hot in-memory view of a durable live_session row. Holds the live Docker
 // container map + port cache (not persisted — re-derived from Docker) plus a
@@ -83,7 +81,7 @@ async function persistActivity(id: string, lastActiveAt: number): Promise<void> 
 }
 
 // Discover published container ports for a freshly (re)created session.
-async function discoverExposedPorts(containers: Map<string, string>): Promise<ExposedPort[]> {
+export async function discoverExposedPorts(containers: Map<string, string>): Promise<ExposedPort[]> {
   const exposedPorts: ExposedPort[] = []
   for (const [service, containerId] of containers) {
     const ports = await getContainerPublishedPorts(containerId)
@@ -383,7 +381,7 @@ export async function getSessionsForUser(userId: string): Promise<MineSession[]>
     return {
       id: r.id,
       slug: r.slug,
-      status: (rt?.status ?? r.status) as SessionStatusValue,
+      status: rt?.status ?? r.status,
       exposedPorts: rt?.exposedPorts ?? r.exposedPorts,
     }
   })
@@ -416,15 +414,11 @@ export async function findUserSessionForSlug(
     serviceNames: row.serviceNames,
     primaryService: row.primaryService,
     exposedPorts: rt?.exposedPorts ?? row.exposedPorts,
-    status: rt?.status ?? (row.status as SessionStatusValue),
+    status: rt?.status ?? row.status,
   }
 }
 
 export function getSession(sessionId: string): PendingSession | undefined {
-  return sessions.get(sessionId)
-}
-
-export function getActiveOrPendingSession(sessionId: string): PendingSession | undefined {
   return sessions.get(sessionId)
 }
 

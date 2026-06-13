@@ -26,16 +26,19 @@ export async function createClass(input: CreateClassInput) {
   const expiresAt = new Date(Date.now() + duration * 60_000)
 
   // Find an unused invite code (collisions are rare; retry a few times).
-  let inviteCode = generateInviteCode()
-  for (let i = 0; i < 5; i++) {
+  // Give up loudly rather than letting the unique constraint produce an
+  // opaque DB error.
+  let inviteCode: string | null = null
+  for (let i = 0; i < 5 && !inviteCode; i++) {
+    const candidate = generateInviteCode()
     const clash = await db
       .select({ id: classroom.id })
       .from(classroom)
-      .where(eq(classroom.inviteCode, inviteCode))
+      .where(eq(classroom.inviteCode, candidate))
       .limit(1)
-    if (clash.length === 0) break
-    inviteCode = generateInviteCode()
+    if (clash.length === 0) inviteCode = candidate
   }
+  if (!inviteCode) throw new Error("could not allocate a unique invite code")
 
   const id = crypto.randomUUID()
   await db.insert(classroom).values({

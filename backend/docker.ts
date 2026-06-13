@@ -101,7 +101,7 @@ export async function getContainerHostPort(
   const bindings = ports[`${containerPort}/tcp`];
   if (!bindings || bindings.length === 0) return null;
 
-  const hostPort = parseInt(bindings[0].HostPort ?? "", 10);
+  const hostPort = parseInt(bindings[0]?.HostPort ?? "", 10);
   return Number.isFinite(hostPort) ? hostPort : null;
 }
 
@@ -128,6 +128,15 @@ export async function getContainerPublishedPorts(
 }
 
 // --- Docker Compose lifecycle ---
+
+// docker-compose errors carry an exitCode alongside the Error shape; pull out
+// the loggable parts without asserting the whole object.
+function composeErrorContext(err: unknown): { message?: string; exitCode?: number } {
+  return {
+    message: err instanceof Error ? err.message : undefined,
+    exitCode: (err as { exitCode?: number } | null)?.exitCode,
+  };
+}
 
 export async function composeUp(
   sessionId: string,
@@ -168,8 +177,7 @@ export async function composeUp(
     log.info({ sessionId, exitCode: result.exitCode }, "composeUp completed")
   } catch (err: unknown) {
     consume(true, "stdout");
-    const e = err instanceof Error ? err : undefined
-    log.error({ sessionId, message: e?.message, err, exitCode: (err as { exitCode?: number })?.exitCode }, "composeUp FAILED")
+    log.error({ sessionId, err, ...composeErrorContext(err) }, "composeUp FAILED")
     throw err
   }
 }
@@ -190,8 +198,7 @@ export async function composeDown(
     });
     log.info({ sessionId, exitCode: result.exitCode, out: result.out, err: result.err }, "composeDown completed")
   } catch (err: unknown) {
-    const e = err instanceof Error ? err : undefined
-    log.error({ sessionId, message: e?.message, err, exitCode: (err as { exitCode?: number })?.exitCode }, "composeDown FAILED")
+    log.error({ sessionId, err, ...composeErrorContext(err) }, "composeDown FAILED")
     throw err
   }
 }
@@ -398,25 +405,4 @@ export async function removeDemoerProject(sessionId: string): Promise<void> {
   await removeProjectContainers(project);
   await removeProjectNetworks(project);
   await removeProjectVolumes(project);
-}
-
-export async function cleanupOrphanedSessions(): Promise<void> {
-  const containers = await docker.listContainers({
-    all: true,
-    filters: { label: ["com.docker.compose.project"] },
-  });
-  const projects = new Set<string>();
-  for (const container of containers) {
-    const project = container.Labels?.["com.docker.compose.project"];
-    if (project?.startsWith("demoer-")) projects.add(project);
-  }
-
-  if (projects.size === 0) return;
-  log.info({ count: projects.size }, "Cleaning up orphaned demoer projects");
-
-  for (const project of projects) {
-    await removeProjectContainers(project);
-    await removeProjectNetworks(project);
-    await removeProjectVolumes(project);
-  }
 }
