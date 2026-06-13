@@ -362,7 +362,7 @@ function TutorialPage() {
         orientation={effectiveOrientation}
         defaultLayout={layout.defaultLayout}
         onLayoutChanged={layout.onLayoutChanged}
-        className="flex-1 overflow-hidden"
+        className="flex-1 min-h-0 overflow-hidden"
       >
         <ResizablePanel
           id="tutorial"
@@ -374,7 +374,7 @@ function TutorialPage() {
           onResize={(size) => setTutorialHidden(size.asPercentage === 0)}
         >
           <div className="flex h-full flex-col overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6">
               <article className="prose prose-sm dark:prose-invert max-w-none">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
                   {pageContent}
@@ -486,7 +486,7 @@ function TutorialPage() {
                     <Tabs
                       value={activeService}
                       onValueChange={(value) => setActiveService(value as string)}
-                      className="flex flex-1 flex-col gap-0 overflow-hidden"
+                      className="flex flex-1 min-h-0 flex-col gap-0 overflow-hidden"
                     >
                       <TabsList className="shrink-0 w-full justify-start overflow-x-auto rounded-b-none border-b border-border">
                         {launch.services.map((service) => (
@@ -496,13 +496,13 @@ function TutorialPage() {
                         ))}
                       </TabsList>
                       {launch.services.map((service) => (
-                        <TabsContent key={service} value={service} keepMounted className="p-1">
+                        <TabsContent key={service} value={service} keepMounted className="flex-1 min-h-0 overflow-hidden p-1">
                           <Terminal sessionId={launch.sessionId} service={service} onStatus={handleStatus(service)} />
                         </TabsContent>
                       ))}
                     </Tabs>
                   ) : launch.status === "ready" && (
-                    <div className="flex-1 overflow-hidden p-1">
+                    <div className="flex-1 min-h-0 overflow-hidden p-1">
                       <Terminal sessionId={launch.sessionId} service={activeService} onStatus={handleStatus(activeService ?? "primary")} />
                     </div>
                   )}
