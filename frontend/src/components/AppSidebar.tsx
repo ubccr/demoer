@@ -34,23 +34,36 @@ import {
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { SidebarSeparator } from "@/components/ui/sidebar";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from "@/components/ui/dropdown-menu";
 import {
   ChevronRightIcon,
+  ChevronsUpDownIcon,
   ExternalLinkIcon,
   HomeIcon,
   PanelLeftIcon,
-  CopyIcon,
-  CheckIcon,
   ActivityIcon,
   BookOpenIcon,
   GraduationCapIcon,
   LogOutIcon,
   ShieldIcon,
-  Trash2Icon,
-  Loader2Icon,
+  SunIcon,
+  MoonIcon,
+  MonitorIcon,
 } from "lucide-react";
-import { ModeToggle } from "./mode-toggle";
+import { useTheme } from "@/components/theme-provider";
 
 function buildProxyUrl(
   service: string,
@@ -75,30 +88,6 @@ function buildProxyUrl(
   return `${protocol}//${subdomain}${pagePort ? `:${pagePort}` : ""}/`;
 }
 
-function SessionCopyButton({ sessionId }: { sessionId: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = () => {
-    navigator.clipboard.writeText(sessionId).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton onClick={copy} tooltip="Copy session ID">
-        {copied ? (
-          <CheckIcon className="size-4 text-green-500" />
-        ) : (
-          <CopyIcon className="size-4" />
-        )}
-        <span className="font-mono text-xs">{sessionId.slice(0, 8)}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
 const STATUS_DOT: Record<ActiveSessionSummary["status"], string> = {
   creating: "bg-sky-500 animate-pulse",
   running: "bg-green-500",
@@ -120,23 +109,6 @@ function ActiveSessionItem({
   isActive: boolean;
   onChanged: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const navigate = useNavigate();
-
-  const stop = () => {
-    setBusy(true);
-    apiFetch(`/sessions/${session.id}/delete`, { method: "POST" })
-      .catch(() => {
-        /* surface nothing — refetch reflects reality */
-      })
-      .finally(() => {
-        onChanged();
-        // If we're viewing the tutorial we just stopped, leave for the list.
-        if (isActive) navigate({ to: "/tutorials" });
-        setBusy(false);
-      });
-  };
-
   const statusLabel =
     session.status === "creating"
       ? "Creating"
@@ -175,7 +147,6 @@ function ActiveSessionItem({
         />
         <CollapsibleContent>
           <SidebarMenuSub>
-            <SessionCopyButton sessionId={session.id} />
             {session.proxyConfig.hostEnabled &&
               session.exposedPorts.map((ep) => {
                 const url = buildProxyUrl(
@@ -203,21 +174,6 @@ function ActiveSessionItem({
                   </SidebarMenuSubItem>
                 );
               })}
-            <SidebarMenuSubItem>
-              <SidebarMenuSubButton
-                render={<button type="button" />}
-                onClick={stop}
-                aria-disabled={busy}
-                className="w-full text-destructive"
-              >
-                {busy ? (
-                  <Loader2Icon className="size-3 animate-spin" />
-                ) : (
-                  <Trash2Icon className="size-3" />
-                )}
-                <span>{busy ? "Stopping…" : "Stop tutorial"}</span>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
           </SidebarMenuSub>
         </CollapsibleContent>
       </SidebarMenuItem>
@@ -238,7 +194,8 @@ export function AppSidebar() {
   const [activeSessions, setActiveSessions] = useState<ActiveSessionSummary[]>(
     [],
   );
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, state, isMobile } = useSidebar();
+  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
   const user = session?.user;
@@ -431,51 +388,106 @@ export function AppSidebar() {
         {user && (
           <SidebarMenu>
             <SidebarMenuItem>
-              {/* User identity — its own non-interactive field. */}
-              <SidebarMenuButton
-                size="lg"
-                tooltip={`${userName} · ${roleLabel}`}
-                render={<div />}
-                className="cursor-default hover:bg-transparent active:bg-transparent"
-              >
-                <Avatar className="size-8 rounded-lg">
-                  <AvatarFallback className="rounded-lg text-xs font-medium">
-                    {initials}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate text-sm font-medium">
-                    {userName}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {roleLabel}
-                  </span>
-                </div>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton onClick={logout} tooltip="Sign out">
-                <LogOutIcon className="size-4" />
-                <span>Sign out</span>
-              </SidebarMenuButton>
+              {/* The whole footer is the account button; everything else lives
+                  in its dropdown (shadcn nav-user pattern). */}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <SidebarMenuButton
+                      size="lg"
+                      tooltip={`${userName} · ${roleLabel}`}
+                      className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
+                    >
+                      <Avatar className="size-8 rounded-lg">
+                        <AvatarFallback className="rounded-lg text-xs font-medium">
+                          {initials}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="grid flex-1 text-left leading-tight">
+                        <span className="truncate text-sm font-medium">
+                          {userName}
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {roleLabel}
+                        </span>
+                      </div>
+                      <ChevronsUpDownIcon className="ml-auto size-4" />
+                    </SidebarMenuButton>
+                  }
+                />
+                <DropdownMenuContent
+                  className="min-w-56 rounded-lg"
+                  side={isMobile ? "bottom" : "right"}
+                  align="end"
+                  sideOffset={4}
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="p-0 font-normal">
+                      <div className="flex items-center gap-2 px-1.5 py-1.5 text-left">
+                        <Avatar className="size-8 rounded-lg">
+                          <AvatarFallback className="rounded-lg text-xs font-medium">
+                            {initials}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="grid flex-1 leading-tight">
+                          <span className="truncate text-sm font-medium">
+                            {userName}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {roleLabel}
+                          </span>
+                        </div>
+                      </div>
+                    </DropdownMenuLabel>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={toggleSidebar}>
+                    <PanelLeftIcon className="size-4" />
+                    {state === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      {theme === "dark" ? (
+                        <MoonIcon className="size-4" />
+                      ) : theme === "light" ? (
+                        <SunIcon className="size-4" />
+                      ) : (
+                        <MonitorIcon className="size-4" />
+                      )}
+                      Theme
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup
+                        value={theme}
+                        onValueChange={(value) =>
+                          setTheme(value as "light" | "dark" | "system")
+                        }
+                      >
+                        <DropdownMenuRadioItem value="light">
+                          <SunIcon className="size-4" />
+                          Light
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="dark">
+                          <MoonIcon className="size-4" />
+                          Dark
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="system">
+                          <MonitorIcon className="size-4" />
+                          System
+                        </DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={logout}>
+                    <LogOutIcon className="size-4" />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </SidebarMenuItem>
           </SidebarMenu>
         )}
-        <SidebarSeparator className="mx-0" />
-        <SidebarMenu>
-          <div className="flex justify-between">
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                onClick={toggleSidebar}
-                tooltip="Toggle sidebar"
-              >
-                <PanelLeftIcon className="size-4" />
-                <span>Collapse</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <ModeToggle />
-          </div>
-        </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
   );

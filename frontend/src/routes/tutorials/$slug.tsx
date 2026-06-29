@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/resizable";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { apiFetch } from "@/lib/api";
 import { fetchSession } from "@/lib/auth";
 import type {
@@ -582,31 +583,46 @@ function TutorialPage() {
                 </Button>
                 {launch.status === "ready" && busy !== "stop" && (
                   <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={resetSession}
-                      disabled={busy !== null}
-                    >
-                      <RotateCcwIcon
-                        className={
-                          busy === "reset"
-                            ? "size-3.5 animate-spin"
-                            : "size-3.5"
-                        }
-                      />
-                      Reset
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={stopSession}
-                      disabled={busy !== null}
-                      className="text-destructive hover:text-destructive"
-                    >
-                      <Trash2Icon className="size-3.5" />
-                      Stop
-                    </Button>
+                    <ConfirmDialog
+                      title="Reset this tutorial?"
+                      description="This restarts the session's containers from a clean state. Any changes you've made inside the terminal will be lost."
+                      confirmLabel="Reset"
+                      onConfirm={resetSession}
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy !== null}
+                        >
+                          <RotateCcwIcon
+                            className={
+                              busy === "reset"
+                                ? "size-3.5 animate-spin"
+                                : "size-3.5"
+                            }
+                          />
+                          Reset
+                        </Button>
+                      }
+                    />
+                    <ConfirmDialog
+                      title="Stop this tutorial?"
+                      description="This tears down the session and its containers. You'll need to launch the tutorial again to continue."
+                      confirmLabel="Stop"
+                      destructive
+                      onConfirm={stopSession}
+                      trigger={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy !== null}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2Icon className="size-3.5" />
+                          Stop
+                        </Button>
+                      }
+                    />
                   </>
                 )}
               </div>
