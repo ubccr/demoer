@@ -31,11 +31,14 @@ function createDemuxTransform(): Transform {
 export async function execSession(
   containerId: string,
   shell: string,
+  user = "",
 ): Promise<ExecHandle> {
-  log.debug({ containerId: containerId.slice(0, 12), shell }, "execSession")
+  log.debug({ containerId: containerId.slice(0, 12), shell, user: user || "(default)" }, "execSession")
   const container = docker.getContainer(containerId);
   const exec = await container.exec({
     Cmd: [shell],
+    // Empty string => let Docker use the image's default user (matches `docker exec`).
+    ...(user ? { User: user } : {}),
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,

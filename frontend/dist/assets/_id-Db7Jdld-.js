@@ -1,0 +1,1 @@
+import{ai as e}from"./index-DdsJj-ug.js";const s=()=>e.jsx("div",{className:"flex h-full items-center justify-center",children:e.jsx("p",{className:"text-sm text-destructive",children:"Class not found"})});export{s as errorComponent};

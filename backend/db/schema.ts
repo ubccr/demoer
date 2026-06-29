@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { sqliteTable, text, integer, uniqueIndex } from "drizzle-orm/sqlite-core"
 import type { ExposedPort, SessionStatusValue } from "../types.js"
 
@@ -118,6 +119,9 @@ export const liveSession = sqliteTable("live_session", {
   primaryService: text("primary_service").notNull(),
   serviceNames: text("service_names", { mode: "json" }).notNull().$type<string[]>(),
   shells: text("shells", { mode: "json" }).notNull().$type<Record<string, string>>(),
+  // Per-service exec user from the `demoer.user` compose label. Empty string =>
+  // exec as the image's default user. Defaults to {} for rows created before this column.
+  users: text("users", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
   status: text("status").notNull().default("running").$type<SessionStatusValue>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),

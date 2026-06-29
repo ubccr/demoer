@@ -626,6 +626,7 @@ async function startNewSession(
         composePath: info.composePath,
         slug,
         shells: info.shells,
+        users: info.users,
         primaryService: info.primary,
         serviceNames: info.serviceNames,
         containers: new Map(),
@@ -832,6 +833,7 @@ app.get(
                 service: target.service,
                 targetContainerId: target.containerId?.slice(0, 12),
                 targetShell: target.shell,
+                targetUser: target.user || "(default)",
             },
             "target resolved",
         );
@@ -844,7 +846,7 @@ app.get(
                     return;
                 }
                 try {
-                    handle = await execSession(target.containerId, target.shell);
+                    handle = await execSession(target.containerId, target.shell, target.user);
                     handle.socket.on("data", (chunk: Buffer) => {
                         if (ws.readyState === WS_OPEN)
                             ws.send(new Uint8Array(chunk));
@@ -881,7 +883,7 @@ app.get(
 function resolveTerminalTarget(
     session: PendingSession,
     requestedService: string | undefined,
-): { service: string; containerId: string | undefined; shell: string } {
+): { service: string; containerId: string | undefined; shell: string; user: string } {
     // Only honor the requested service if it's terminal-attachable (present in
     // shells). Services with demoer.exec=false are absent here, so a hand-crafted
     // request for one falls back to the primary instead of exec'ing into it.
@@ -893,6 +895,7 @@ function resolveTerminalTarget(
         service,
         containerId: session.containers.get(service),
         shell: session.shells.get(service) || "/bin/sh",
+        user: session.users.get(service) || "",
     };
 }
 

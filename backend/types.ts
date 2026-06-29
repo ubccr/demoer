@@ -4,13 +4,13 @@ import type { Duplex } from "node:stream"
 export interface TutorialPage { page: number; content: string }
 export interface TutorialMeta { slug: string; title: string; description: string; difficulty: string; tags: string[] }
 export interface TutorialWithPages extends TutorialMeta { pages: TutorialPage[] }
-export interface TutorialSessionInfo { composePath: string; primary: string; serviceNames: string[]; shells: Map<string, string> }
+export interface TutorialSessionInfo { composePath: string; primary: string; serviceNames: string[]; shells: Map<string, string>; users: Map<string, string> }
 
 // --- Session types ---
 export interface ExposedPort { service: string; port: number }
 export interface ProxyConfig { hostEnabled: boolean; hostDomain: string; backendPort: number; shortSessionId: string }
 export interface PendingSession {
-  composePath: string; slug: string; shells: Map<string, string>
+  composePath: string; slug: string; shells: Map<string, string>; users: Map<string, string>
   primaryService: string; serviceNames: string[]
   containers: Map<string, string>; portCache: Map<string, number>
   exposedPorts: ExposedPort[]
