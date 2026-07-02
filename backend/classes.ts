@@ -8,7 +8,11 @@ import { classLog as log } from "./debug.js"
 
 const { classroom, enrollment, user, session, tutorialSession } = schema
 
-const MAX_DURATION_MIN = 24 * 60
+// Upper bound on a class's lifetime, clamped in createClass. Overridable via
+// CLASS_MAX_DURATION_MINUTES; defaults to 24 hours. Set to 0 (or blank) for no cap.
+const rawMaxDuration = process.env.CLASS_MAX_DURATION_MINUTES
+const MAX_DURATION_MIN =
+  rawMaxDuration === undefined || rawMaxDuration === "" ? 24 * 60 : Number(rawMaxDuration)
 
 export interface CreateClassInput {
   teacherId: string
@@ -22,7 +26,8 @@ export async function createClass(input: CreateClassInput) {
   const slugs = input.tutorialSlugs.filter((s) => valid.has(s))
   if (slugs.length === 0) throw new Error("no valid tutorials selected")
 
-  const duration = Math.min(Math.max(Math.round(input.durationMinutes), 1), MAX_DURATION_MIN)
+  const requested = Math.max(Math.round(input.durationMinutes), 1)
+  const duration = MAX_DURATION_MIN > 0 ? Math.min(requested, MAX_DURATION_MIN) : requested
   const expiresAt = new Date(Date.now() + duration * 60_000)
 
   // Find an unused invite code (collisions are rare; retry a few times).
