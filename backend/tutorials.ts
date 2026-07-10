@@ -130,14 +130,18 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
   // entry, never appear as a terminal tab, and can't be exec'd into over the WS.
   // `demoer.user` execs the terminal as a specific container user (name or uid,
   // matching `docker exec -u`). Absent/empty => the image's default user.
+  // `demoer.workdir` execs the terminal in a specific directory (matching
+  // `docker exec -w`). Absent/empty => the image's default workdir.
   const serviceNames: string[] = []
   const shells = new Map<string, string>()
   const users = new Map<string, string>()
+  const workdirs = new Map<string, string>()
   for (const [name, svc] of Object.entries(composeData.services)) {
     if (String(svc.labels?.["demoer.exec"] ?? "").toLowerCase() === "false") continue
     serviceNames.push(name)
     shells.set(name, svc.labels?.["demoer.shell"] || "/bin/sh")
     users.set(name, svc.labels?.["demoer.user"] || "")
+    workdirs.set(name, svc.labels?.["demoer.workdir"] || "")
   }
 
   const [firstAttachable] = serviceNames
@@ -154,5 +158,5 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
       : firstAttachable
   log.debug({ composePath, primary, serviceNames, data: shells }, "getSessionInfo resolved")
 
-  return { composePath, primary, serviceNames, shells, users }
+  return { composePath, primary, serviceNames, shells, users, workdirs }
 }

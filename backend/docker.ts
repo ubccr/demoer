@@ -32,13 +32,19 @@ export async function execSession(
   containerId: string,
   shell: string,
   user = "",
+  workdir = "",
 ): Promise<ExecHandle> {
-  log.debug({ containerId: containerId.slice(0, 12), shell, user: user || "(default)" }, "execSession")
+  log.debug(
+    { containerId: containerId.slice(0, 12), shell, user: user || "(default)", workdir: workdir || "(default)" },
+    "execSession",
+  )
   const container = docker.getContainer(containerId);
   const exec = await container.exec({
     Cmd: [shell],
     // Empty string => let Docker use the image's default user (matches `docker exec`).
     ...(user ? { User: user } : {}),
+    // Empty string => let Docker use the image's default workdir (matches `docker exec`).
+    ...(workdir ? { WorkingDir: workdir } : {}),
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,

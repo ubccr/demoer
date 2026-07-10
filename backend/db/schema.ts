@@ -122,6 +122,9 @@ export const liveSession = sqliteTable("live_session", {
   // Per-service exec user from the `demoer.user` compose label. Empty string =>
   // exec as the image's default user. Defaults to {} for rows created before this column.
   users: text("users", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
+  // Per-service exec working directory from the `demoer.workdir` compose label. Empty
+  // string => exec in the image's default workdir. Defaults to {} for pre-column rows.
+  workdirs: text("workdirs", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
   status: text("status").notNull().default("running").$type<SessionStatusValue>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),

@@ -110,6 +110,7 @@ export async function createPendingSession(sessionId: string, session: PendingSe
     serviceNames: session.serviceNames,
     shells: Object.fromEntries(session.shells),
     users: Object.fromEntries(session.users),
+    workdirs: Object.fromEntries(session.workdirs),
     exposedPorts: session.exposedPorts,
     status: "creating",
   })
@@ -286,6 +287,7 @@ function rowToRuntime(
     slug: row.slug,
     shells: new Map(Object.entries(row.shells)),
     users: new Map(Object.entries(row.users ?? {})),
+    workdirs: new Map(Object.entries(row.workdirs ?? {})),
     primaryService: row.primaryService,
     serviceNames: row.serviceNames,
     containers,
