@@ -27,6 +27,8 @@ import {
   SidebarMenuSubItem,
   SidebarMenuSubButton,
   useSidebar,
+  SidebarTrigger,
+  SidebarMenuBadge,
 } from "@/components/ui/sidebar";
 import {
   Collapsible,
@@ -62,6 +64,8 @@ import {
   SunIcon,
   MoonIcon,
   MonitorIcon,
+  GpuIcon,
+  BookOpenText,
 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 
@@ -102,11 +106,13 @@ function ActiveSessionItem({
   session,
   title,
   isActive,
+  id,
   onChanged,
 }: {
   session: ActiveSessionSummary;
   title: string;
   isActive: boolean;
+  id: number;
   onChanged: () => void;
 }) {
   const statusLabel =
@@ -117,7 +123,7 @@ function ActiveSessionItem({
         : session.status === "stopped"
           ? "Stopped"
           : null;
-
+  onChanged();
   return (
     <Collapsible defaultOpen>
       <SidebarMenuItem>
@@ -128,15 +134,21 @@ function ActiveSessionItem({
             <Link to="/tutorials/$slug" params={{ slug: session.slug }} />
           }
         >
-          <span
-            className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[session.status]}`}
-          />
-          <span className="truncate">{title}</span>
-          {statusLabel && (
-            <span className="ml-auto text-[10px] uppercase tracking-wide text-muted-foreground">
-              {statusLabel}
-            </span>
-          )}
+          <BookOpenText />
+          <span className="truncate group-data-[collapsible=icon]:hidden">
+            {title}
+          </span>
+          <div className="ml-auto flex align-middle justify-center gap-1">
+            {statusLabel && (
+              <span className="text-[10px] my-auto uppercase tracking-wide text-muted-foreground group-data-[collapsible=icon]:hidden">
+                {statusLabel}
+              </span>
+            )}
+
+            <span
+              className={`size-1.5 shrink-0 rounded-full my-auto ${STATUS_DOT[session.status]} group-data-[collapsible=icon]:hidden`}
+            />
+          </div>
         </SidebarMenuButton>
         <CollapsibleTrigger
           render={
@@ -268,18 +280,11 @@ export function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              render={<Link to="/" />}
-              tooltip="Demoer"
-              className="h-auto group-data-[collapsible=icon]:p-2!"
-            >
-              <HomeIcon className="hidden size-4 group-data-[collapsible=icon]:block" />
-              <img
-                src="/logo.png"
-                alt="University at Buffalo — Center for Computational Research"
-                className="h-8 w-auto object-contain group-data-[collapsible=icon]:hidden"
-              />
-            </SidebarMenuButton>
+            <img
+              src="/logo.png"
+              alt="University at Buffalo — Center for Computational Research"
+              className="h-8 p-1 w-auto object-contain group-data-[collapsible=icon]:hidden"
+            />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
@@ -324,9 +329,10 @@ export function AppSidebar() {
               <>
                 <SidebarGroupLabel className="mt-2">Active</SidebarGroupLabel>
                 <SidebarMenu>
-                  {activeSessions.map((s) => (
+                  {activeSessions.map((s, x) => (
                     <ActiveSessionItem
                       key={s.id}
+                      id={x + 1}
                       session={s}
                       title={tutorialTitle(s.slug)}
                       isActive={
@@ -441,10 +447,12 @@ export function AppSidebar() {
                     </DropdownMenuLabel>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={toggleSidebar}>
+                  {/*<DropdownMenuItem onClick={toggleSidebar}>
                     <PanelLeftIcon className="size-4" />
-                    {state === "expanded" ? "Collapse sidebar" : "Expand sidebar"}
-                  </DropdownMenuItem>
+                    {state === "expanded"
+                      ? "Collapse sidebar"
+                      : "Expand sidebar"}
+                  </DropdownMenuItem>*/}
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       {theme === "dark" ? (

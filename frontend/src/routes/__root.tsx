@@ -4,7 +4,11 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import {
+  SidebarProvider,
+  SidebarInset,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ClassEndWatcher } from "@/components/ClassEndWatcher";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
@@ -38,6 +42,7 @@ function RootComponent() {
         <SidebarProvider>
           <AppSidebar />
           <SidebarInset className="h-svh overflow-hidden">
+            <SidebarTrigger className="bg-secondary rounded-l-none" />
             <ImpersonationBanner />
             <Outlet />
           </SidebarInset>
