@@ -25,6 +25,7 @@ import {
     releaseSession,
     deleteSession,
     resetSession,
+    setSessionPage,
     rehydrateSessions,
     idleSweep,
     findUserSessionForSlug,
@@ -527,6 +528,23 @@ app.post("/api/sessions/:id/delete", async (c) => {
         sessionLog.error({ err, id }, "POST /api/sessions/:id/delete FAILED");
         return c.json({ error: "failed to delete session" }, 500);
     }
+});
+
+// Record the tutorial page the caller is viewing (1-based). Surfaced on the
+// admin status page so staff can see where each student is in the material.
+app.post("/api/sessions/:id/page", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    const body = (await c.req.json().catch(() => ({}))) as { page?: unknown };
+    const page = Number(body.page);
+    if (!Number.isInteger(page) || page < 1) {
+        return c.json({ error: "page must be a positive integer" }, 400);
+    }
+    await setSessionPage(id, page);
+    return c.json({ ok: true });
 });
 
 // Tear down all of the caller's sessions — called by a student just before

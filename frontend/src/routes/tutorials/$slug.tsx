@@ -441,6 +441,22 @@ function TutorialPage() {
     // It's replaced when another tutorial launches and cleared on sign-out.
   }, [launch.status, tutorial.slug]);
 
+  // Report the reader's current tutorial page (1-based) to the backend so it's
+  // stored on the live session and shown on the admin status page. Fires when
+  // the session goes live (initial page) and on each page navigation.
+  const readySessionId =
+    launch.status === "ready" ? launch.sessionId : undefined;
+  useEffect(() => {
+    if (!readySessionId) return;
+    apiFetch(`/sessions/${readySessionId}/page`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: currentPage + 1 }),
+    }).catch(() => {
+      /* best-effort — page tracking is non-critical */
+    });
+  }, [readySessionId, currentPage]);
+
   // Live terminal connection state, keyed by tab id so each terminal (including
   // multiple shells into the same service) tracks independently. Drives the
   // status label above the terminal.

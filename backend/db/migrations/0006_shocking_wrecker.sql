@@ -1,0 +1,1 @@
+ALTER TABLE `live_session` ADD `current_page` integer DEFAULT 1 NOT NULL;

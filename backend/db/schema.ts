@@ -126,6 +126,9 @@ export const liveSession = sqliteTable("live_session", {
   // string => exec in the image's default workdir. Defaults to {} for pre-column rows.
   workdirs: text("workdirs", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
+  // 1-based tutorial page the reader is currently viewing. Updated as they
+  // navigate; surfaced on the admin status page. Defaults to 1.
+  currentPage: integer("current_page").notNull().default(1),
   status: text("status").notNull().default("running").$type<SessionStatusValue>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   lastActiveAt: integer("last_active_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),

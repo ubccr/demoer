@@ -40,6 +40,8 @@ export interface SessionStatus {
   suspended: boolean; stopped: boolean
   user: { id: string; name: string; role: string } | null
   className: string | null
+  // 1-based tutorial page the reader is on (from live_session), or null if unknown.
+  currentPage: number | null
   containers: ContainerStatus[]
 }
 export interface HostStatus {

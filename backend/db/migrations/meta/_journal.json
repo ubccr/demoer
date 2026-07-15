@@ -43,6 +43,13 @@
       "when": 1783704684910,
       "tag": "0005_flaky_blue_shield",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1784127943453,
+      "tag": "0006_shocking_wrecker",
+      "breakpoints": true
     }
   ]
 }

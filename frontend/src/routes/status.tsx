@@ -152,9 +152,16 @@ function SessionRow({
               {session.className && ` · ${session.className}`}
             </span>
           </span>
-          <span className="truncate">
-            {session.slug ?? (
-              <span className="text-muted-foreground">unknown</span>
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate">
+              {session.slug ?? (
+                <span className="text-muted-foreground">unknown</span>
+              )}
+            </span>
+            {session.currentPage != null && (
+              <span className="truncate text-xs text-muted-foreground">
+                Page {session.currentPage}
+              </span>
             )}
           </span>
           <span>

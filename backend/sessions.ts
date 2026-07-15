@@ -80,6 +80,12 @@ async function persistActivity(id: string, lastActiveAt: number): Promise<void> 
     .where(eq(liveSession.id, id))
 }
 
+// Persist the 1-based tutorial page the reader is viewing. Surfaced on the admin
+// status page; a no-op if the session row is gone (torn down mid-navigation).
+export async function setSessionPage(id: string, page: number): Promise<void> {
+  await db.update(liveSession).set({ currentPage: page }).where(eq(liveSession.id, id))
+}
+
 // Discover published container ports for a freshly (re)created session.
 export async function discoverExposedPorts(containers: Map<string, string>): Promise<ExposedPort[]> {
   const exposedPorts: ExposedPort[] = []

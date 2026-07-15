@@ -80,6 +80,7 @@ export interface SessionStatus {
   stopped: boolean
   user: { id: string; name: string; role: string } | null
   className: string | null
+  currentPage: number | null
   containers: ContainerStatus[]
 }
 

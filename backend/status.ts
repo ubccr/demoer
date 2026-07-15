@@ -140,6 +140,20 @@ async function enrichSessionUsers(sessions: SessionStatus[]): Promise<void> {
   }
 }
 
+// Attach each session's current tutorial page from the durable live_session row.
+async function enrichSessionPages(sessions: SessionStatus[]): Promise<void> {
+  const ids = sessions.map((s) => s.sessionId)
+  if (ids.length === 0) return
+
+  const rows = await db
+    .select({ id: schema.liveSession.id, currentPage: schema.liveSession.currentPage })
+    .from(schema.liveSession)
+    .where(inArray(schema.liveSession.id, ids))
+
+  const pageById = new Map(rows.map((r) => [r.id, r.currentPage]))
+  for (const s of sessions) s.currentPage = pageById.get(s.sessionId) ?? null
+}
+
 export async function getStatus(): Promise<StatusResponse> {
   const [containers, info] = await Promise.all([
     docker.listContainers({
@@ -212,11 +226,13 @@ export async function getStatus(): Promise<StatusResponse> {
       stopped,
       user: null,
       className: null,
+      currentPage: null,
       containers: list.sort((a, b) => a.service.localeCompare(b.service)),
     })
   }
 
   await enrichSessionUsers(sessions)
+  await enrichSessionPages(sessions)
 
   // Newest sessions first.
   sessions.sort((a, b) => b.createdAt - a.createdAt)
