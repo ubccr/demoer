@@ -20,7 +20,7 @@ export const Route = createRootRoute({
 });
 
 // Auth pages render without the sidebar.
-const BARE_ROUTES = new Set(["/login", "/join"]);
+const BARE_ROUTES = new Set(["/login"]);
 
 function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });

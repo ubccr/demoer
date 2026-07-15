@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
-import { fetchSession, canTeach } from "@/lib/auth";
+import { fetchSession, isAdmin } from "@/lib/auth";
 import type { StatusResponse, SessionStatus } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/status")({
   beforeLoad: async () => {
     const session = await fetchSession();
     if (!session?.user) throw redirect({ to: "/login" });
-    if (!canTeach(session.user)) throw redirect({ to: "/" });
+    if (!isAdmin(session.user)) throw redirect({ to: "/" });
   },
   component: StatusPage,
 });

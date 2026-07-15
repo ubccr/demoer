@@ -355,6 +355,16 @@ export function AppSidebar() {
                     <span>Classes</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+
+        {admin && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Admin</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     isActive={currentPath === "/status"}
@@ -365,18 +375,16 @@ export function AppSidebar() {
                     <span>Status</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                {admin && (
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      isActive={currentPath === "/admin"}
-                      tooltip="Users"
-                      render={<Link to="/admin" />}
-                    >
-                      <ShieldIcon className="size-4" />
-                      <span>Users</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={currentPath === "/admin"}
+                    tooltip="Users"
+                    render={<Link to="/admin" />}
+                  >
+                    <ShieldIcon className="size-4" />
+                    <span>Users</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

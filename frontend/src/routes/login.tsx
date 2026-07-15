@@ -1,39 +1,22 @@
 import { useState } from "react";
-import {
-  createFileRoute,
-  Link,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { toast } from "sonner";
 import { authClient, fetchSession } from "@/lib/auth";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import {
-  GraduationCapIcon,
-  TicketIcon,
-  InfoIcon,
-  ClockIcon,
-  Loader2,
-} from "lucide-react";
+import { ClassCodeForm } from "@/components/ClassCodeForm";
+import { TicketIcon, InfoIcon, ClockIcon } from "lucide-react";
 import z from "zod";
-import { Separator } from "~/components/ui/separator";
 
 export const Route = createFileRoute("/login")({
   validateSearch: z.object({
     ended: z.boolean().default(false),
+    // A one-click join link may carry the invite code; it's auto-submitted below.
+    code: z.string().optional(),
   }),
   beforeLoad: async () => {
     const session = await fetchSession();
@@ -55,9 +38,11 @@ function FieldError({ field }: { field: AnyFieldApi }) {
 }
 
 function Page() {
-  const { ended } = Route.useSearch();
+  const { ended, code } = Route.useSearch();
   const navigate = useNavigate();
   const [mode, setMode] = useState<"signin" | "register">("signin");
+  // Code-based class login is the default; this reveals the user sign-in forms.
+  const [showUserLogin, setShowUserLogin] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
 
   const form = useForm({
@@ -92,7 +77,7 @@ function Page() {
           }
           return;
         }
-        navigate({ to: "/" });
+        navigate({ to: "/tutorials" });
       } catch {
         toast.error("Authentication failed");
       }
@@ -126,6 +111,7 @@ function Page() {
           </div>
         )}
 
+        {showUserLogin && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -235,18 +221,43 @@ function Page() {
             </button>
           </CardContent>
         </Card>
+        )}
 
-        <Card>
-          <CardContent className="flex items-center justify-between gap-3 py-4">
-            <div className="flex items-center gap-2 text-sm">
-              <TicketIcon className="size-4 text-muted-foreground" />
-              <span>Joining a class?</span>
-            </div>
-            <Button variant="outline" size="sm" render={<Link to="/join" />}>
-              Enter invite code
-            </Button>
-          </CardContent>
-        </Card>
+        {showUserLogin && (
+          <button
+            type="button"
+            onClick={() => {
+              setBanner(null);
+              setShowUserLogin(false);
+            }}
+            className="flex w-full items-center justify-center gap-2 text-center text-sm text-muted-foreground hover:text-foreground"
+          >
+            <TicketIcon className="size-4" /> Joining a class? Enter your code
+          </button>
+        )}
+
+        {!showUserLogin && (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <TicketIcon className="size-5" /> Join a class
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ClassCodeForm initialCode={code} autoSubmit={!!code} />
+              </CardContent>
+            </Card>
+
+            <button
+              type="button"
+              onClick={() => setShowUserLogin(true)}
+              className="w-full text-center text-sm text-muted-foreground hover:text-foreground"
+            >
+              Log in as a user
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

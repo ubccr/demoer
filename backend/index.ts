@@ -48,7 +48,7 @@ import { createRateLimiter } from "./rate-limit.js";
 import { createWakeLatch } from "./sse.js";
 import { listTutorials, getTutorial, getSessionInfo } from "./tutorials.js";
 import { getStatus } from "./status.js";
-import { auth, canTeach, isStudent } from "./auth.js";
+import { auth, canTeach, isAdmin, isStudent } from "./auth.js";
 import type { AuthUser, AuthSession } from "./auth.js";
 import {
     createClass,
@@ -206,10 +206,10 @@ app.get("/api/tutorials/:slug", async (c) => {
     return c.json(tutorial);
 });
 
-// --- Status route (machine resources — teachers/admins only) ---
+// --- Status route (machine resources — admins only) ---
 
 app.get("/api/status", async (c) => {
-    if (!canTeach(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
     try {
         return c.json(await getStatus());
     } catch (err) {

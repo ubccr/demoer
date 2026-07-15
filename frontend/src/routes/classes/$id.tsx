@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog"
 import {
   ChevronLeftIcon,
   CopyIcon,
+  LinkIcon,
   CheckIcon,
   UsersIcon,
   PlayIcon,
@@ -63,6 +64,7 @@ function ClassDetailPage() {
   const navigate = useNavigate()
   const [data, setData] = useState<ClassDetail>(initial)
   const [copied, setCopied] = useState(false)
+  const [copiedLink, setCopiedLink] = useState(false)
   const [ending, setEnding] = useState(false)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -85,6 +87,15 @@ function ClassDetailPage() {
     navigator.clipboard.writeText(cls.inviteCode).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  // One-click link: lands students on the class-only login and auto-enters the code.
+  const copyLink = () => {
+    const url = `${window.location.origin}/login?code=${encodeURIComponent(cls.inviteCode)}`
+    navigator.clipboard.writeText(url).then(() => {
+      setCopiedLink(true)
+      setTimeout(() => setCopiedLink(false), 1500)
     })
   }
 
@@ -169,10 +180,16 @@ function ClassDetailPage() {
                 <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Invite code</div>
                 <div className="font-mono text-4xl font-bold tracking-[0.3em]">{cls.inviteCode}</div>
               </div>
-              <Button variant="outline" onClick={copy}>
-                {copied ? <CheckIcon className="size-4 text-emerald-500" /> : <CopyIcon className="size-4" />}
-                {copied ? "Copied" : "Copy"}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" onClick={copy}>
+                  {copied ? <CheckIcon className="size-4 text-emerald-500" /> : <CopyIcon className="size-4" />}
+                  {copied ? "Copied" : "Copy code"}
+                </Button>
+                <Button variant="outline" onClick={copyLink}>
+                  {copiedLink ? <CheckIcon className="size-4 text-emerald-500" /> : <LinkIcon className="size-4" />}
+                  {copiedLink ? "Copied" : "Copy join link"}
+                </Button>
+              </div>
             </CardContent>
           </Card>
         )}

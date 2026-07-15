@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as JoinRouteImport } from './routes/join'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TutorialsIndexRouteImport } from './routes/tutorials/index'
@@ -27,11 +26,6 @@ const StatusRoute = StatusRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const JoinRoute = JoinRouteImport.update({
-  id: '/join',
-  path: '/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -68,7 +62,6 @@ const ClassesIdRoute = ClassesIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -79,7 +72,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -91,7 +83,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/join': typeof JoinRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -104,7 +95,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
-    | '/join'
     | '/login'
     | '/status'
     | '/classes/$id'
@@ -115,7 +105,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
-    | '/join'
     | '/login'
     | '/status'
     | '/classes/$id'
@@ -126,7 +115,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
-    | '/join'
     | '/login'
     | '/status'
     | '/classes/$id'
@@ -138,7 +126,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
-  JoinRoute: typeof JoinRoute
   LoginRoute: typeof LoginRoute
   StatusRoute: typeof StatusRoute
   ClassesIdRoute: typeof ClassesIdRoute
@@ -161,13 +148,6 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/join': {
-      id: '/join'
-      path: '/join'
-      fullPath: '/join'
-      preLoaderRoute: typeof JoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -218,7 +198,6 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
-  JoinRoute: JoinRoute,
   LoginRoute: LoginRoute,
   StatusRoute: StatusRoute,
   ClassesIdRoute: ClassesIdRoute,

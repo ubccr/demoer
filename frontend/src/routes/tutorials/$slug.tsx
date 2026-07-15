@@ -206,6 +206,8 @@ function TutorialPage() {
   // Panel sizes and the tutorial's collapsed state are persisted (and restored
   // on mount) by useDefaultLayout; the orientation preference is persisted below.
   const tutorialPanelRef = usePanelRef();
+  // Scroll container for the markdown page; reset to top when the page changes.
+  const pageScrollRef = useRef<HTMLDivElement>(null);
   const layout = useDefaultLayout({
     id: "demoer.tutorialLayout",
     storage: localStorage,
@@ -253,6 +255,12 @@ function TutorialPage() {
 
   const currentPage = Math.min(page - 1, tutorial.pages.length - 1);
   const totalPages = tutorial.pages.length;
+
+  // Each page swaps content into the same scroll container, which keeps its
+  // scrollTop from the previous page. Snap back to the top on page change.
+  useEffect(() => {
+    pageScrollRef.current?.scrollTo({ top: 0 });
+  }, [currentPage]);
 
   const setPage = (pageIndex: number) => {
     navigate({
@@ -614,7 +622,7 @@ function TutorialPage() {
           onResize={(size) => setTutorialHidden(size.asPercentage === 0)}
         >
           <div className="flex h-full flex-col overflow-hidden">
-            <div className="flex-1 min-h-0 overflow-y-auto p-6">
+            <div ref={pageScrollRef} className="flex-1 min-h-0 overflow-y-auto p-6">
               <article className="prose prose-sm dark:prose-invert max-w-none">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
@@ -838,10 +846,11 @@ function TutorialPage() {
                         <TabsTrigger
                           key={tab.id}
                           value={tab.id}
-                          className="shrink-0"
+                          className="shrink-0 flex justify-between"
                         >
-                          {tab.label}
-                          {tab.closable && (
+                          <span aria-hidden="true"></span>
+                          <span>{tab.label}</span>
+                          {tab.closable ? (
                             <span
                               role="button"
                               tabIndex={0}
@@ -856,10 +865,12 @@ function TutorialPage() {
                                   closeTerminal(tab.id);
                                 }
                               }}
-                              className="ml-1 rounded p-0.5 opacity-60 transition-opacity hover:bg-secondary hover:opacity-100"
+                              className="float-end rounded p-0.5 opacity-60 transition-opacity hover:bg-secondary hover:opacity-100"
                             >
                               <XIcon className="size-3" />
                             </span>
+                          ) : (
+                            <span aria-hidden="true"></span>
                           )}
                         </TabsTrigger>
                       ))}
