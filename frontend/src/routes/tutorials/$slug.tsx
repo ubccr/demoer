@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeExternalLinks from "rehype-external-links";
 import { Terminal } from "@/components/Terminal";
 import type { TerminalConnState } from "@/components/Terminal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -617,6 +618,15 @@ function TutorialPage() {
               <article className="prose prose-sm dark:prose-invert max-w-none">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[
+                    // Open external links in a new tab; in-page anchors and
+                    // footnotes are left as same-tab. rel guards against
+                    // reverse-tabnabbing / referrer leakage.
+                    [
+                      rehypeExternalLinks,
+                      { target: "_blank", rel: ["noopener", "noreferrer"] },
+                    ],
+                  ]}
                   components={{ pre: CodeBlock }}
                 >
                   {pageContent}

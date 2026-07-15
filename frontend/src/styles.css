@@ -131,3 +131,11 @@
     @apply font-sans;
   }
 }
+
+/* @tailwindcss/typography wraps inline <code> in literal backtick glyphs via
+   code::before / ::after, so `inline code` renders as `inline code`. Strip them.
+   Left unlayered so it wins over the plugin's layered defaults. */
+.prose :where(code):not(pre code)::before,
+.prose :where(code):not(pre code)::after {
+  content: none;
+}
