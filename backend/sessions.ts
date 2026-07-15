@@ -455,6 +455,17 @@ export function getSessionOwner(sessionId: string): string | undefined {
   return sessions.get(sessionId)?.userId
 }
 
+// The owner of a persisted session, read from the DB. Works even when the
+// session isn't in the in-memory map (e.g. after a failed rehydrate), so the
+// status page can still authorize teardown of a stranded session.
+export async function getPersistedSessionOwner(sessionId: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ userId: liveSession.userId })
+    .from(liveSession)
+    .where(eq(liveSession.id, sessionId))
+  return row?.userId
+}
+
 export function getSessionByShortId(
   shortId: string,
 ): { sessionId: string; session: PendingSession } | undefined {

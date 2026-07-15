@@ -26,6 +26,7 @@ import {
     deleteSession,
     resetSession,
     setSessionPage,
+    getPersistedSessionOwner,
     rehydrateSessions,
     idleSweep,
     findUserSessionForSlug,
@@ -519,8 +520,18 @@ app.post("/api/sessions/:id/delete", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
-    if (denied) return c.json({ error: denied.error }, denied.status);
+    // A session can be visible on the status page (derived from Docker) yet
+    // missing from the in-memory map — e.g. after a failed rehydrate.
+    // deleteSession falls back to the DB row / Docker labels for teardown, so
+    // don't hard-require in-memory presence: staff may delete any session, an
+    // owner only their own (verified against the persisted row).
+    if (getSession(id)) {
+        const denied = checkSessionAccess(user, id);
+        if (denied) return c.json({ error: denied.error }, denied.status);
+    } else if (!canTeach(user)) {
+        const owner = await getPersistedSessionOwner(id);
+        if (owner !== user.id) return c.json({ error: "forbidden" }, 403);
+    }
     try {
         await deleteSession(id);
         return c.json({ ok: true });

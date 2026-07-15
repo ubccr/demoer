@@ -9,6 +9,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=../.env db/migrate.ts",
     "db:push": "drizzle-kit push",
+    "cleanup": "tsx --env-file=../.env scripts/cleanup.ts",
+    "cleanup:containers": "tsx --env-file=../.env scripts/cleanup.ts --containers",
+    "cleanup:db": "tsx --env-file=../.env scripts/cleanup.ts --db",
     "auth:generate": "npx @better-auth/cli@latest generate --config auth.ts -y",
     "typecheck": "tsc --noEmit"
   },
