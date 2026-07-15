@@ -55,7 +55,6 @@ import {
   ChevronsUpDownIcon,
   ExternalLinkIcon,
   HomeIcon,
-  PanelLeftIcon,
   ActivityIcon,
   BookOpenIcon,
   GraduationCapIcon,
@@ -64,7 +63,6 @@ import {
   SunIcon,
   MoonIcon,
   MonitorIcon,
-  GpuIcon,
   BookOpenText,
 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
@@ -106,14 +104,10 @@ function ActiveSessionItem({
   session,
   title,
   isActive,
-  id,
-  onChanged,
 }: {
   session: ActiveSessionSummary;
   title: string;
   isActive: boolean;
-  id: number;
-  onChanged: () => void;
 }) {
   const statusLabel =
     session.status === "creating"
@@ -123,7 +117,7 @@ function ActiveSessionItem({
         : session.status === "stopped"
           ? "Stopped"
           : null;
-  onChanged();
+
   return (
     <Collapsible defaultOpen>
       <SidebarMenuItem>
@@ -329,17 +323,15 @@ export function AppSidebar() {
               <>
                 <SidebarGroupLabel className="mt-2">Active</SidebarGroupLabel>
                 <SidebarMenu>
-                  {activeSessions.map((s, x) => (
+                  {activeSessions.map((s) => (
                     <ActiveSessionItem
                       key={s.id}
-                      id={x + 1}
                       session={s}
                       title={tutorialTitle(s.slug)}
                       isActive={
                         currentPath === "/tutorials/$slug" &&
                         params?.slug === s.slug
                       }
-                      onChanged={refreshActiveSessions}
                     />
                   ))}
                 </SidebarMenu>
@@ -447,12 +439,6 @@ export function AppSidebar() {
                     </DropdownMenuLabel>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
-                  {/*<DropdownMenuItem onClick={toggleSidebar}>
-                    <PanelLeftIcon className="size-4" />
-                    {state === "expanded"
-                      ? "Collapse sidebar"
-                      : "Expand sidebar"}
-                  </DropdownMenuItem>*/}
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       {theme === "dark" ? (

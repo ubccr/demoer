@@ -20,6 +20,14 @@ import {
 } from "@/components/ui/resizable";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { apiFetch } from "@/lib/api";
 import { fetchSession } from "@/lib/auth";
@@ -44,6 +52,8 @@ import {
   Rows2Icon,
   CopyIcon,
   CheckIcon,
+  PlusIcon,
+  XIcon,
 } from "lucide-react";
 
 const searchSchema = z.object({
@@ -133,6 +143,17 @@ type LaunchState =
     }
   | { status: "error"; message: string };
 
+// A single terminal tab. Base tabs (one per compose service) are non-closable;
+// extra tabs are user-added shells into a chosen service and can be closed. Each
+// tab id keys both its <Terminal> instance and its connection-state entry, so two
+// shells into the same service stay distinct.
+type TermTab = {
+  id: string;
+  service: string | undefined;
+  label: string;
+  closable: boolean;
+};
+
 // Layout preference: "auto" follows the viewport (vertical on narrow screens),
 // while an explicit choice overrides it. Persisted across reloads; panel sizes
 // and the tutorial's collapsed state are persisted separately via useDefaultLayout.
@@ -174,6 +195,10 @@ function TutorialPage() {
   const [pullLog, setPullLog] = useState<Map<string, string>>(() => new Map());
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState<null | "reset" | "stop">(null);
+  // User-added terminals (extra shells beyond the one-per-service base tabs) and
+  // the id of the currently selected tab. Reset whenever the session relaunches.
+  const [extraTerms, setExtraTerms] = useState<TermTab[]>([]);
+  const [activeTab, setActiveTab] = useState<string | undefined>(undefined);
   const { setActiveSession } = useActiveSession();
 
   // --- Layout: collapsible tutorial pane + horizontal/vertical split ---
@@ -252,6 +277,8 @@ function TutorialPage() {
     };
     setLaunch({ status: "launching" });
     setPullLog(new Map());
+    // A relaunch (reset / new slug) invalidates any user-added terminals.
+    setExtraTerms([]);
 
     const applyReady = (result: {
       sessionId: string;
@@ -270,13 +297,13 @@ function TutorialPage() {
         proxyConfig: result.proxyConfig,
         sessionStatus: result.status,
       });
+      // Record the session in the URL. We intentionally do NOT seed `service`
+      // here: leaving it empty makes the selection effect default to the first
+      // tab. An explicit `?service=` (deep link / restored URL) is still honored.
       navigate({
         search: (prev: SearchParams) => ({
           ...prev,
           session: result.sessionId,
-          ...(result.primary && !activeService
-            ? { service: result.primary }
-            : {}),
         }),
         replace: true,
       });
@@ -414,13 +441,86 @@ function TutorialPage() {
     // It's replaced when another tutorial launches and cleared on sign-out.
   }, [launch.status, tutorial.slug]);
 
-  // Live terminal connection state (keyed by service to cover the tabbed,
-  // multi-service case). Drives the status label above the terminal.
+  // Live terminal connection state, keyed by tab id so each terminal (including
+  // multiple shells into the same service) tracks independently. Drives the
+  // status label above the terminal.
   const [connByService, setConnByService] = useState<
     Record<string, TerminalConnState>
   >({});
   const handleStatus = (key: string) => (state: TerminalConnState) =>
     setConnByService((prev) => ({ ...prev, [key]: state }));
+
+  // Base tabs come straight from the launched services (one shell each); when a
+  // tutorial exposes no named service we still show a single primary terminal.
+  const baseTabs: TermTab[] =
+    launch.status === "ready"
+      ? launch.services && launch.services.length > 0
+        ? launch.services.map((s) => ({
+            id: s,
+            service: s,
+            label: s,
+            closable: false,
+          }))
+        : [
+            {
+              id: "primary",
+              service: activeService ?? launch.primary,
+              label: "Terminal",
+              closable: false,
+            },
+          ]
+      : [];
+  const allTabs: TermTab[] = [...baseTabs, ...extraTerms];
+
+  // Services a new terminal can open into. Falls back to the primary when the
+  // tutorial has no explicitly named services.
+  const addableServices: string[] =
+    launch.status === "ready"
+      ? launch.services && launch.services.length > 0
+        ? launch.services
+        : launch.primary
+          ? [launch.primary]
+          : []
+      : [];
+
+  // The selected tab, derived every render so the controlled <Tabs> always has a
+  // defined value from the first paint (an undefined value makes Base UI treat
+  // the tabs as uncontrolled and select nothing). Prefer an explicit user
+  // selection, else the service in the URL (a deep link), else the first tab.
+  const selectedTab =
+    activeTab && allTabs.some((t) => t.id === activeTab)
+      ? activeTab
+      : activeService && baseTabs.some((t) => t.id === activeService)
+        ? activeService
+        : baseTabs[0]?.id;
+
+  const selectTab = (id: string) => {
+    setActiveTab(id);
+    // Reflect base-service tabs in the URL so deep links + the sidebar stay in sync.
+    const base = baseTabs.find((t) => t.id === id);
+    if (base?.service) setActiveService(base.service);
+  };
+
+  const addTerminal = (service: string) => {
+    const id = crypto.randomUUID();
+    // Number the new shell after the base tab plus any existing extras for it.
+    const nth = extraTerms.filter((t) => t.service === service).length + 2;
+    setExtraTerms((prev) => [
+      ...prev,
+      { id, service, label: `${service} (${nth})`, closable: true },
+    ]);
+    setActiveTab(id);
+  };
+
+  const closeTerminal = (id: string) => {
+    setExtraTerms((prev) => prev.filter((t) => t.id !== id));
+    setConnByService((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setActiveTab((cur) => (cur === id ? baseTabs[0]?.id : cur));
+  };
 
   const conns = Object.values(connByService);
   const connState: TerminalConnState | undefined = conns.includes("open")
@@ -581,6 +681,52 @@ function TutorialPage() {
                     <Columns2Icon className="size-3.5" />
                   )}
                 </Button>
+                {launch.status === "ready" &&
+                  busy !== "stop" &&
+                  addableServices.length > 0 &&
+                  (addableServices.length === 1 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => addTerminal(addableServices[0])}
+                      aria-label="New terminal"
+                      title="New terminal"
+                    >
+                      <PlusIcon className="size-3.5" />
+                      Terminal
+                    </Button>
+                  ) : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label="New terminal"
+                            title="New terminal"
+                          >
+                            <PlusIcon className="size-3.5" />
+                            Terminal
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>
+                            New terminal in…
+                          </DropdownMenuLabel>
+                          {addableServices.map((s) => (
+                            <DropdownMenuItem
+                              key={s}
+                              onClick={() => addTerminal(s)}
+                            >
+                              {s}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ))}
                 {launch.status === "ready" && busy !== "stop" && (
                   <>
                     <ConfirmDialog
@@ -652,50 +798,61 @@ function TutorialPage() {
                     <p className="text-sm text-destructive">{launch.message}</p>
                   </div>
                 )}
-                {launch.status === "ready" &&
-                launch.services &&
-                launch.services.length > 1 ? (
+                {launch.status === "ready" && allTabs.length > 0 && (
+                  // Always render through Tabs — the tab bar shows even for a lone
+                  // terminal, so the layout is consistent and adding a second shell
+                  // doesn't suddenly reveal a bar (and never remounts the first).
                   <Tabs
-                    value={activeService}
-                    onValueChange={(value) => setActiveService(value as string)}
+                    value={selectedTab}
+                    onValueChange={(value) => selectTab(value as string)}
                     className="flex flex-1 min-h-0 flex-col gap-0 overflow-hidden"
                   >
                     <TabsList className="shrink-0 w-full justify-start overflow-x-auto rounded-b-none border-b border-border">
-                      {launch.services.map((service) => (
+                      {allTabs.map((tab) => (
                         <TabsTrigger
-                          key={service}
-                          value={service}
+                          key={tab.id}
+                          value={tab.id}
                           className="shrink-0"
                         >
-                          {service}
+                          {tab.label}
+                          {tab.closable && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Close ${tab.label}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                closeTerminal(tab.id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.stopPropagation();
+                                  closeTerminal(tab.id);
+                                }
+                              }}
+                              className="ml-1 rounded p-0.5 opacity-60 transition-opacity hover:bg-secondary hover:opacity-100"
+                            >
+                              <XIcon className="size-3" />
+                            </span>
+                          )}
                         </TabsTrigger>
                       ))}
                     </TabsList>
-                    {launch.services.map((service) => (
+                    {allTabs.map((tab) => (
                       <TabsContent
-                        key={service}
-                        value={service}
+                        key={tab.id}
+                        value={tab.id}
                         keepMounted
                         className="flex-1 min-h-0 overflow-hidden p-1"
                       >
                         <Terminal
                           sessionId={launch.sessionId}
-                          service={service}
-                          onStatus={handleStatus(service)}
+                          service={tab.service}
+                          onStatus={handleStatus(tab.id)}
                         />
                       </TabsContent>
                     ))}
                   </Tabs>
-                ) : (
-                  launch.status === "ready" && (
-                    <div className="flex-1 min-h-0 overflow-hidden p-1">
-                      <Terminal
-                        sessionId={launch.sessionId}
-                        service={activeService}
-                        onStatus={handleStatus(activeService ?? "primary")}
-                      />
-                    </div>
-                  )
                 )}
               </>
             )}
