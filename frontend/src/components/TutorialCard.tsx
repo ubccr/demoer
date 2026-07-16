@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { ChevronRightIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { TutorialMeta } from "@/types"
 
@@ -20,38 +21,43 @@ export function TutorialCard({ tutorial }: TutorialCardProps) {
     <Link
       to="/tutorials/$slug"
       params={{ slug: tutorial.slug }}
-      className="group block rounded-lg border border-border bg-card p-6 shadow-sm transition-shadow hover:shadow-md"
+      className="group flex items-center gap-4 rounded-lg border border-border bg-card px-5 py-4 shadow-sm transition-colors hover:bg-muted/40"
     >
-      <div className="flex items-start justify-between gap-4">
-        <h2 className="text-lg font-semibold text-card-foreground group-hover:text-primary transition-colors">
-          {tutorial.title}
-        </h2>
-        {tutorial.difficulty && (
-          <span
-            className={cn(
-              "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium capitalize",
-              difficultyColor[tutorial.difficulty]
-            )}
-          >
-            {tutorial.difficulty}
-          </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2.5">
+          <h2 className="truncate font-semibold text-card-foreground group-hover:text-primary transition-colors">
+            {tutorial.title}
+          </h2>
+          {tutorial.difficulty && (
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium capitalize",
+                difficultyColor[tutorial.difficulty]
+              )}
+            >
+              {tutorial.difficulty}
+            </span>
+          )}
+        </div>
+        {tutorial.description && (
+          <p className="mt-1 truncate text-sm text-muted-foreground">
+            {tutorial.description}
+          </p>
+        )}
+        {tutorial.tags && tutorial.tags.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {tutorial.tags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
         )}
       </div>
-      <p className="mt-2 text-sm text-muted-foreground line-clamp-2">
-        {tutorial.description}
-      </p>
-      {tutorial.tags && tutorial.tags.length > 0 && (
-        <div className="mt-4 flex flex-wrap gap-1.5">
-          {tutorial.tags.map((tag) => (
-            <span
-              key={tag}
-              className="rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
-      )}
+      <ChevronRightIcon className="size-5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
     </Link>
   )
 }

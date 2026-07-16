@@ -95,6 +95,7 @@ const STATUS_DOT: Record<ActiveSessionSummary["status"], string> = {
   running: "bg-green-500",
   suspended: "bg-amber-500",
   stopped: "bg-muted-foreground",
+  stopping: "bg-destructive animate-pulse",
 };
 
 // One active tutorial in the sidebar: collapsible, with a status dot, the proxy
@@ -112,11 +113,16 @@ function ActiveSessionItem({
   const statusLabel =
     session.status === "creating"
       ? "Creating"
-      : session.status === "suspended"
-        ? "Suspended"
-        : session.status === "stopped"
-          ? "Stopped"
-          : null;
+      : session.status === "stopping"
+        ? "Stopping"
+        : session.status === "suspended"
+          ? "Suspended"
+          : session.status === "stopped"
+            ? "Stopped"
+            : null;
+
+  // While tearing down, the session can't be opened — disable navigation.
+  const stopping = session.status === "stopping";
 
   return (
     <Collapsible defaultOpen>
@@ -124,8 +130,14 @@ function ActiveSessionItem({
         <SidebarMenuButton
           isActive={isActive}
           tooltip={statusLabel ? `${title} · ${statusLabel}` : title}
+          aria-disabled={stopping}
+          className={stopping ? "pointer-events-none opacity-60" : undefined}
           render={
-            <Link to="/tutorials/$slug" params={{ slug: session.slug }} />
+            stopping ? (
+              <span />
+            ) : (
+              <Link to="/tutorials/$slug" params={{ slug: session.slug }} />
+            )
           }
         >
           <BookOpenText />

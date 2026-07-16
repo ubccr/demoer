@@ -60,19 +60,22 @@ export async function createClass(input: CreateClassInput) {
   return row
 }
 
-export async function getOwnedClass(classId: string, teacherId: string) {
+// `anyOwner` (admins) skips the teacher-ownership filter so any class matches.
+export async function getOwnedClass(classId: string, teacherId: string, anyOwner = false) {
   const [cls] = await db
     .select()
     .from(classroom)
-    .where(and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
+    .where(anyOwner ? eq(classroom.id, classId) : and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
   return cls ?? null
 }
 
-export async function listClassesForTeacher(teacherId: string) {
+// Admins (`all`) see every teacher's classes; teachers see only their own.
+export async function listClassesForTeacher(teacherId: string, all = false) {
   const rows = await db
-    .select()
+    .select({ cls: classroom, teacherName: user.name })
     .from(classroom)
-    .where(eq(classroom.teacherId, teacherId))
+    .leftJoin(user, eq(user.id, classroom.teacherId))
+    .where(all ? undefined : eq(classroom.teacherId, teacherId))
     .orderBy(desc(classroom.createdAt))
 
   const counts = await db
@@ -81,15 +84,19 @@ export async function listClassesForTeacher(teacherId: string) {
     .groupBy(enrollment.classId)
   const countMap = new Map(counts.map((c) => [c.classId, Number(c.n)]))
 
-  return rows.map((c) => ({ ...c, studentCount: countMap.get(c.id) ?? 0 }))
+  return rows.map((r) => ({
+    ...r.cls,
+    studentCount: countMap.get(r.cls.id) ?? 0,
+    teacherName: r.teacherName,
+  }))
 }
 
 // Teacher-facing class status: roster + per-student tutorial activity.
-export async function getClassDetail(classId: string, teacherId: string) {
+export async function getClassDetail(classId: string, teacherId: string, anyOwner = false) {
   const [cls] = await db
     .select()
     .from(classroom)
-    .where(and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
+    .where(anyOwner ? eq(classroom.id, classId) : and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
   if (!cls) return null
 
   const roster = await db
@@ -179,6 +186,42 @@ export async function joinClass(code: string, headers: Headers): Promise<JoinRes
     body: { classId: cls.id, className: cls.name, displayName },
     setCookie: r.headers.get("set-cookie") ?? undefined,
   }
+}
+
+export interface ExtendResult {
+  class: typeof classroom.$inferSelect
+  // True when the requested increase was capped by CLASS_MAX_DURATION_MINUTES.
+  clamped: boolean
+  // The class's max total lifetime in minutes (0 = uncapped), for messaging.
+  maxDurationMinutes: number
+}
+
+// Push a class's expiry out by `addMinutes`. Extends from whichever is later,
+// now or the current expiry, and clamps to the configured max lifetime (from
+// createdAt). Returns the updated row plus whether it was clamped, or null if
+// the class is missing/ended.
+export async function extendClass(classId: string, addMinutes: number): Promise<ExtendResult | null> {
+  const [cls] = await db.select().from(classroom).where(eq(classroom.id, classId))
+  if (!cls || cls.status !== "active") return null
+
+  const add = Math.max(Math.round(addMinutes), 1)
+  const base = Math.max(Date.now(), cls.expiresAt.getTime())
+  const requested = base + add * 60_000
+  let next = requested
+  let clamped = false
+  if (MAX_DURATION_MIN > 0) {
+    const cap = cls.createdAt.getTime() + MAX_DURATION_MIN * 60_000
+    if (next > cap) {
+      // Never move the expiry earlier than it already is, even at the cap.
+      next = Math.max(cap, cls.expiresAt.getTime())
+      clamped = next < requested
+    }
+  }
+
+  const expiresAt = new Date(next)
+  await db.update(classroom).set({ expiresAt }).where(eq(classroom.id, classId))
+  log.info({ classId, addMinutes: add, expiresAt, clamped }, "class extended")
+  return { class: { ...cls, expiresAt }, clamped, maxDurationMinutes: MAX_DURATION_MIN }
 }
 
 // End a class: mark ended, tear down live containers, revoke student sessions.

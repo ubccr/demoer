@@ -8,6 +8,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { z } from "zod";
+import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeExternalLinks from "rehype-external-links";
@@ -195,7 +196,7 @@ function TutorialPage() {
   // (unmounted) once the terminal takes over.
   const [pullLog, setPullLog] = useState<Map<string, string>>(() => new Map());
   const [reloadKey, setReloadKey] = useState(0);
-  const [busy, setBusy] = useState<null | "reset" | "stop">(null);
+  const [busy, setBusy] = useState<null | "reset">(null);
   // User-added terminals (extra shells beyond the one-per-service base tabs) and
   // the id of the currently selected tab. Reset whenever the session relaunches.
   const [extraTerms, setExtraTerms] = useState<TermTab[]>([]);
@@ -590,16 +591,14 @@ function TutorialPage() {
   const stopSession = () => {
     if (launch.status !== "ready") return;
     const id = launch.sessionId;
-    setBusy("stop");
-    apiFetch(`/sessions/${id}/delete`, { method: "POST" })
-      .catch(() => {
-        /* refetch on navigation reflects reality */
-      })
-      .finally(() => {
-        setActiveSession(null);
-        setBusy(null);
-        navigate({ to: "/tutorials" });
-      });
+    // Optimistically clear the session and leave the page right away; the
+    // container teardown runs in the background. The sidebar's session list
+    // reflects the real state on its next refresh (navigation + SSE).
+    setActiveSession(null);
+    navigate({ to: "/tutorials" });
+    apiFetch(`/sessions/${id}/delete`, { method: "POST" }).catch(() => {
+      toast.error("Failed to stop the tutorial. It may still be running.");
+    });
   };
 
   const pageContent = tutorial.pages[currentPage]?.content ?? "";
@@ -676,7 +675,7 @@ function TutorialPage() {
           <div className="flex h-full flex-col p-2">
             <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
               <span className={`text-xs ${connTone}`}>
-                {launch.status === "ready" && busy !== "stop" ? connLabel : ""}
+                {launch.status === "ready" ? connLabel : ""}
               </span>
               <div className="flex items-center gap-1">
                 <Button
@@ -716,7 +715,6 @@ function TutorialPage() {
                   )}
                 </Button>
                 {launch.status === "ready" &&
-                  busy !== "stop" &&
                   addableServices.length > 0 &&
                   (addableServices.length === 1 ? (
                     <Button
@@ -761,7 +759,7 @@ function TutorialPage() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   ))}
-                {launch.status === "ready" && busy !== "stop" && (
+                {launch.status === "ready" && (
                   <>
                     <ConfirmDialog
                       title="Reset this tutorial?"
@@ -807,12 +805,7 @@ function TutorialPage() {
                 )}
               </div>
             </div>
-            {busy === "stop" ? (
-              <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-                <Loader2Icon className="size-4 animate-spin" />
-                Stopping tutorial…
-              </div>
-            ) : (
+            {
               <>
                 {launch.status === "launching" && (
                   <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4">
@@ -892,7 +885,7 @@ function TutorialPage() {
                   </Tabs>
                 )}
               </>
-            )}
+            }
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>

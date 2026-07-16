@@ -17,16 +17,36 @@ import {
 } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
   ChevronLeftIcon,
   CopyIcon,
   LinkIcon,
   CheckIcon,
+  ClockIcon,
   UsersIcon,
   PlayIcon,
   CircleIcon,
   CircleStopIcon,
   Trash2Icon,
 } from "lucide-react"
+
+// Human-readable time left until a class expires; refreshed by the page's poll.
+function fmtRemaining(iso: string): string {
+  const ms = new Date(iso).getTime() - Date.now()
+  if (ms <= 0) return "Expiring…"
+  const h = Math.floor(ms / 3_600_000)
+  const m = Math.floor((ms % 3_600_000) / 60_000)
+  return h > 0 ? `${h}h ${m}m remaining` : `${m}m remaining`
+}
 
 const REFRESH_MS = 4000
 
@@ -66,6 +86,9 @@ function ClassDetailPage() {
   const [copied, setCopied] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [ending, setEnding] = useState(false)
+  const [extendOpen, setExtendOpen] = useState(false)
+  const [extendValue, setExtendValue] = useState("30")
+  const [extending, setExtending] = useState(false)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const cls = data.class
@@ -97,6 +120,40 @@ function ClassDetailPage() {
       setCopiedLink(true)
       setTimeout(() => setCopiedLink(false), 1500)
     })
+  }
+
+  const extend = async () => {
+    const minutes = Math.round(Number(extendValue))
+    if (!Number.isFinite(minutes) || minutes <= 0) {
+      toast.error("Enter a positive number of minutes")
+      return
+    }
+    setExtending(true)
+    try {
+      const res = await apiFetch<{ clamped: boolean; maxDurationMinutes: number }>(
+        `/classes/${cls.id}/extend`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ minutes }),
+        },
+      )
+      if (res.clamped) {
+        const cap = res.maxDurationMinutes
+        const capText =
+          cap % 60 === 0 ? `${cap / 60}h` : `${cap}m`
+        toast.warning(`Capped at the ${capText} maximum class duration`)
+      } else {
+        toast.success(`Added ${minutes} minute${minutes === 1 ? "" : "s"}`)
+      }
+      setExtendOpen(false)
+      setExtendValue("30")
+      load()
+    } catch {
+      toast.error("Could not extend class")
+    } finally {
+      setExtending(false)
+    }
   }
 
   const endClass = async () => {
@@ -141,8 +198,58 @@ function ClassDetailPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               {cls.tutorialSlugs.join(", ")}
             </p>
+            {active && (
+              <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+                <ClockIcon className="size-3.5" />
+                {fmtRemaining(cls.expiresAt)}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
+            {active && (
+              <Dialog open={extendOpen} onOpenChange={setExtendOpen}>
+                <DialogTrigger
+                  render={
+                    <Button variant="outline" size="sm">
+                      <ClockIcon className="size-4" />
+                      Extend
+                    </Button>
+                  }
+                />
+                <DialogContent className="sm:max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>Extend class time</DialogTitle>
+                  </DialogHeader>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      extend()
+                    }}
+                    className="space-y-4"
+                  >
+                    <div className="space-y-1.5">
+                      <Label htmlFor="extend-min">Minutes to add</Label>
+                      <Input
+                        id="extend-min"
+                        type="number"
+                        min={1}
+                        value={extendValue}
+                        onChange={(e) => setExtendValue(e.target.value)}
+                        autoFocus
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Currently {fmtRemaining(cls.expiresAt)}.
+                      </p>
+                    </div>
+                    <DialogFooter>
+                      <Button type="submit" disabled={extending} className="w-full">
+                        {extending ? "Extending…" : "Add time"}
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            )}
             {active && (
               <ConfirmDialog
                 trigger={

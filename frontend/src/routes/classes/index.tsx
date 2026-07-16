@@ -2,7 +2,7 @@ import { useState } from "react"
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { apiFetch } from "@/lib/api"
-import { fetchSession, canTeach } from "@/lib/auth"
+import { fetchSession, canTeach, isAdmin, authClient } from "@/lib/auth"
 import type { ClassSummary, TutorialMeta } from "@/types"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { PlusIcon, UsersIcon, ClockIcon, CheckIcon, Trash2Icon } from "lucide-react"
+import { PlusIcon, UsersIcon, ClockIcon, CheckIcon, GraduationCapIcon, Trash2Icon } from "lucide-react"
 
 interface LoaderData {
   classes: ClassSummary[]
@@ -63,6 +63,8 @@ function ClassesPage() {
   const { classes: initial, tutorials } = Route.useLoaderData()
   const [classes, setClasses] = useState<ClassSummary[]>(initial)
   const [open, setOpen] = useState(false)
+  const { data: session } = authClient.useSession()
+  const admin = isAdmin(session?.user)
 
   const refresh = () => apiFetch<ClassSummary[]>("/classes").then(setClasses).catch(() => {})
 
@@ -117,6 +119,9 @@ function ClassesPage() {
                       <span className="font-mono tracking-wider">{c.inviteCode}</span>
                       <span className="flex items-center gap-1"><UsersIcon className="size-3" />{c.studentCount}</span>
                       <span className="flex items-center gap-1"><ClockIcon className="size-3" />{fmtExpiry(c)}</span>
+                      {admin && c.teacherName && (
+                        <span className="flex items-center gap-1"><GraduationCapIcon className="size-3" />{c.teacherName}</span>
+                      )}
                     </div>
                   </Link>
                   <div className="flex shrink-0 items-center gap-3">

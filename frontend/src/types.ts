@@ -27,7 +27,7 @@ export interface ProxyConfig {
   shortSessionId: string
 }
 
-export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped"
+export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped" | "stopping"
 
 export interface SessionResponse {
   sessionId: string
@@ -122,6 +122,8 @@ export interface ClassSummary {
   expiresAt: string
   endedAt: string | null
   studentCount: number
+  // Owner's display name; shown to admins who see every teacher's classes.
+  teacherName: string | null
 }
 
 export interface ClassStudent {
@@ -134,7 +136,7 @@ export interface ClassStudent {
 }
 
 export interface ClassDetail {
-  class: Omit<ClassSummary, "studentCount">
+  class: Omit<ClassSummary, "studentCount" | "teacherName">
   students: ClassStudent[]
   totals: { joined: number; started: number; inTutorial: number }
 }

@@ -34,7 +34,7 @@ function Tutorials() {
           </p>
         )}
         {tutorials.length > 0 && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
             {tutorials.map((tutorial) => (
               <TutorialCard key={tutorial.slug} tutorial={tutorial} />
             ))}

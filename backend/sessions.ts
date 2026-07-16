@@ -196,6 +196,14 @@ export function releaseSession(sessionId: string): void {
 // close its tutorial-tracking history. The only path that deletes containers.
 export async function deleteSession(sessionId: string): Promise<void> {
   const rt = sessions.get(sessionId)
+  // Surface a transient "stopping" state so the sidebar reflects the teardown
+  // (and disables navigation to the session) while containers are removed. The
+  // row is deleted below once teardown finishes, dropping it from the list.
+  if (rt) {
+    rt.status = "stopping"
+    await persistStatus(sessionId, "stopping")
+    emitSessionChange(rt.userId)
+  }
   await markTutorialEnded(sessionId).catch(() => { /* tracking best-effort */ })
 
   let composePath = rt?.composePath

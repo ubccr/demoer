@@ -19,7 +19,10 @@ export interface PendingSession {
 }
 
 // --- API response types ---
-export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped"
+// "stopping" is a transient state while a session's containers are being torn
+// down in the background (after a user stops a tutorial); the row is deleted
+// once teardown completes.
+export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped" | "stopping"
 export interface SessionResponse { sessionId: string; services: string[]; primary: string; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig; status: SessionStatusValue }
 export interface SessionInfoResponse { services: string[]; primary: string; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig; status: SessionStatusValue }
 export interface MineSessionResponse { id: string; slug: string; status: SessionStatusValue; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig }

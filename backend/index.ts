@@ -57,6 +57,7 @@ import {
     getOwnedClass,
     joinClass,
     endClass,
+    extendClass,
     deleteClass,
     getActiveEnrollmentForUser,
     findExpiredActiveClasses,
@@ -309,33 +310,54 @@ app.post("/api/classes", async (c) => {
 app.get("/api/classes", async (c) => {
     const user = c.get("user");
     if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
-    return c.json(await listClassesForTeacher(user!.id));
+    // Admins see every teacher's classes; teachers see only their own.
+    return c.json(await listClassesForTeacher(user!.id, isAdmin(user)));
 });
 
-// Teacher: class detail + student roster/activity.
+// Teacher: class detail + student roster/activity. Admins may view any class.
 app.get("/api/classes/:id", async (c) => {
     const user = c.get("user");
     if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
-    const detail = await getClassDetail(c.req.param("id"), user!.id);
+    const detail = await getClassDetail(c.req.param("id"), user!.id, isAdmin(user));
     if (!detail) return c.json({ error: "not found" }, 404);
     return c.json(detail);
 });
 
-// Teacher: end a class early.
+// Teacher: end a class early. Admins may end any class.
 app.post("/api/classes/:id/end", async (c) => {
     const user = c.get("user");
     if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
-    const cls = await getOwnedClass(c.req.param("id"), user!.id);
+    const cls = await getOwnedClass(c.req.param("id"), user!.id, isAdmin(user));
     if (!cls) return c.json({ error: "not found" }, 404);
     await endClass(cls.id);
     return c.json({ ok: true });
 });
 
-// Teacher: permanently delete a class.
+// Teacher: extend a class's time remaining. Admins may extend any class.
+app.post("/api/classes/:id/extend", async (c) => {
+    const user = c.get("user");
+    if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
+    const cls = await getOwnedClass(c.req.param("id"), user!.id, isAdmin(user));
+    if (!cls) return c.json({ error: "not found" }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    const minutes = Number((body as { minutes?: unknown }).minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0)
+        return c.json({ error: "minutes must be a positive number" }, 400);
+    const result = await extendClass(cls.id, minutes);
+    if (!result) return c.json({ error: "class is not active" }, 409);
+    return c.json({
+        ok: true,
+        expiresAt: result.class.expiresAt,
+        clamped: result.clamped,
+        maxDurationMinutes: result.maxDurationMinutes,
+    });
+});
+
+// Teacher: permanently delete a class. Admins may delete any class.
 app.post("/api/classes/:id/delete", async (c) => {
     const user = c.get("user");
     if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
-    const cls = await getOwnedClass(c.req.param("id"), user!.id);
+    const cls = await getOwnedClass(c.req.param("id"), user!.id, isAdmin(user));
     if (!cls) return c.json({ error: "not found" }, 404);
     await deleteClass(cls.id);
     return c.json({ ok: true });
