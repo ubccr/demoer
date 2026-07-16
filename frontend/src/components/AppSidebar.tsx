@@ -64,8 +64,13 @@ import {
   MoonIcon,
   MonitorIcon,
   BookOpenText,
+  SparklesIcon,
 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
+import { WelcomeTour } from "@/components/WelcomeTour";
+
+// Shown once per browser on first login; also reopenable from the account menu.
+const TOUR_SEEN_KEY = "demoer.tourSeen";
 
 function buildProxyUrl(
   service: string,
@@ -219,6 +224,15 @@ export function AppSidebar() {
   const user = session?.user;
   const teacher = canTeach(user);
   const admin = isAdmin(user);
+  const [tourOpen, setTourOpen] = useState(false);
+
+  // Auto-open the getting-started guide the first time a user lands here.
+  useEffect(() => {
+    if (!user?.id) return;
+    if (localStorage.getItem(TOUR_SEEN_KEY)) return;
+    localStorage.setItem(TOUR_SEEN_KEY, "1");
+    setTourOpen(true);
+  }, [user?.id]);
 
   useEffect(() => {
     apiFetch<TutorialMeta[]>("/tutorials")
@@ -459,6 +473,10 @@ export function AppSidebar() {
                     </DropdownMenuLabel>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setTourOpen(true)}>
+                    <SparklesIcon className="size-4" />
+                    Getting started
+                  </DropdownMenuItem>
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       {theme === "dark" ? (
@@ -503,6 +521,7 @@ export function AppSidebar() {
           </SidebarMenu>
         )}
       </SidebarFooter>
+      <WelcomeTour open={tourOpen} onOpenChange={setTourOpen} />
     </Sidebar>
   );
 }

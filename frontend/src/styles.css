@@ -118,6 +118,22 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --animate-highlight: highlight-glow 1.6s ease-in-out infinite;
+}
+
+/* Pulsing primary glow used to draw the eye to a control in the onboarding tour. */
+@keyframes highlight-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--primary),
+      0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--primary),
+      0 0 10px 3px color-mix(in srgb, var(--primary) 45%, transparent);
+  }
 }
 
 @layer base {
