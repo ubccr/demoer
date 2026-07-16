@@ -15,6 +15,8 @@ import {
     resizeExec,
     composeUp,
     getSessionContainers,
+    getContainerLogs,
+    getDemoerContainerInfo,
 } from "./docker.js";
 import {
     createPendingSession,
@@ -216,6 +218,26 @@ app.get("/api/status", async (c) => {
     } catch (err) {
         logger.error({ err }, "GET /api/status FAILED");
         return c.json({ error: "failed to load status" }, 500);
+    }
+});
+
+// Tail a session container's logs (admins only). Restricted to demoer-labeled
+// containers so the endpoint can't read arbitrary host containers.
+app.get("/api/containers/:id/logs", async (c) => {
+    if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    const id = c.req.param("id");
+    const meta = await getDemoerContainerInfo(id);
+    if (!meta) return c.json({ error: "not found" }, 404);
+    try {
+        const requested = Number(c.req.query("tail"));
+        const tail = Number.isFinite(requested)
+            ? Math.min(Math.max(Math.round(requested), 1), 5000)
+            : 500;
+        const logs = await getContainerLogs(id, tail);
+        return c.json({ logs, name: meta.name, service: meta.service });
+    } catch (err) {
+        logger.error({ err, id }, "GET /api/containers/:id/logs FAILED");
+        return c.json({ error: "failed to load logs" }, 500);
     }
 });
 
@@ -926,6 +948,68 @@ app.get(
             onClose() {
                 if (handle) handle.socket.end();
                 releaseSession(sessionId);
+            },
+        };
+    }),
+);
+
+// Admin-only exec into an arbitrary demoer session container (from the status
+// page). Unlike /ws/session this targets a container by ID directly and doesn't
+// touch session lifecycle — it's a read/debug shell, not a tutorial terminal.
+app.get(
+    "/ws/container-exec",
+    async (c, next) => {
+        const containerId = c.req.query("container");
+        if (!containerId) return c.text("Missing container", 400);
+        if (!isAllowedWsOrigin(c.req.header("origin"), c.req.header("host"))) {
+            wsLog.warn(
+                { containerId, origin: c.req.header("origin") },
+                "container exec WS origin rejected",
+            );
+            return c.text("Forbidden", 403);
+        }
+        const authed = await auth.api
+            .getSession({ headers: c.req.raw.headers })
+            .catch(() => null);
+        if (!isAdmin(authed?.user)) return c.text("Unauthorized", 401);
+        // Reject anything that isn't one of our session containers.
+        const meta = await getDemoerContainerInfo(containerId);
+        if (!meta) return c.text("Not found", 404);
+        return next();
+    },
+    upgradeWebSocket((c) => {
+        const containerId = c.req.query("container")!;
+        let handle: { execId: string; socket: Duplex } | null = null;
+
+        return {
+            async onOpen(_event, ws) {
+                try {
+                    handle = await execSession(containerId, "sh");
+                    handle.socket.on("data", (chunk: Buffer) => {
+                        if (ws.readyState === WS_OPEN)
+                            ws.send(new Uint8Array(chunk));
+                    });
+                    handle.socket.on("end", () => ws.close());
+                    handle.socket.on("error", (err: Error) => {
+                        wsLog.error({ err }, "container exec stream error");
+                        ws.close();
+                    });
+                } catch (err) {
+                    wsLog.error({ err, containerId }, "Failed to exec in container");
+                    ws.close();
+                }
+            },
+            onMessage(event) {
+                if (!handle) return;
+                if (typeof event.data === "string") {
+                    if (handleResizeMessage(handle.execId, event.data)) return;
+                    handle.socket.write(event.data);
+                } else {
+                    handle.socket.write(Buffer.from(event.data as ArrayBuffer));
+                }
+            },
+            onClose() {
+                if (handle) handle.socket.end();
             },
         };
     }),

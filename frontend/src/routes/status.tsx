@@ -3,12 +3,16 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api";
 import { fetchSession, isAdmin } from "@/lib/auth";
-import type { StatusResponse, SessionStatus } from "@/types";
+import type { StatusResponse, SessionStatus, ContainerStatus } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import {
+  ContainerInspectDialog,
+  type InspectTab,
+} from "@/components/ContainerInspectDialog";
 import {
   Table,
   TableBody,
@@ -27,6 +31,8 @@ import {
   ChevronRightIcon,
   CircleIcon,
   Trash2Icon,
+  TerminalIcon,
+  ScrollTextIcon,
 } from "lucide-react";
 
 export const Route = createFileRoute("/status")({
@@ -113,6 +119,11 @@ function SessionRow({
   onDelete: (session: SessionStatus) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  // The container currently open in the inspect modal, plus which tab to show.
+  const [inspect, setInspect] = useState<{
+    container: ContainerStatus;
+    tab: InspectTab;
+  } | null>(null);
   const totalMem = session.containers.reduce(
     (sum, c) => sum + (c.memUsage ?? 0),
     0,
@@ -222,6 +233,7 @@ function SessionRow({
                 <TableHead>State</TableHead>
                 <TableHead className="text-right">CPU</TableHead>
                 <TableHead className="text-right">Memory</TableHead>
+                <TableHead className="text-right">Inspect</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -246,11 +258,46 @@ function SessionRow({
                       ? `${formatBytes(c.memUsage)}${c.memLimit ? ` / ${formatBytes(c.memLimit)}` : ""}`
                       : "—"}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="View logs"
+                        title="View logs"
+                        className="size-7 text-muted-foreground"
+                        onClick={() => setInspect({ container: c, tab: "logs" })}
+                      >
+                        <ScrollTextIcon className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Open terminal"
+                        title="Open terminal"
+                        className="size-7 text-muted-foreground"
+                        onClick={() =>
+                          setInspect({ container: c, tab: "terminal" })
+                        }
+                      >
+                        <TerminalIcon className="size-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
+      )}
+
+      {inspect && (
+        <ContainerInspectDialog
+          container={inspect.container}
+          initialTab={inspect.tab}
+          open={!!inspect}
+          onOpenChange={(o) => !o && setInspect(null)}
+        />
       )}
     </div>
   );

@@ -9,8 +9,11 @@ import { useTheme } from "./theme-provider";
 export type TerminalConnState = "connecting" | "open" | "closed";
 
 interface TerminalProps {
-  sessionId: string;
+  sessionId?: string;
   service?: string;
+  // When set, attaches a raw exec shell to this container (admin status page)
+  // instead of the tutorial session terminal. Takes precedence over sessionId.
+  containerId?: string;
   onStatus?: (status: TerminalConnState) => void;
 }
 
@@ -22,7 +25,12 @@ function getCssColor(varName: string): string {
   return color.to("lch").toString();
 }
 
-export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
+export function Terminal({
+  sessionId,
+  service,
+  containerId,
+  onStatus,
+}: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // Kept in a ref so a changing callback identity doesn't reconnect the socket.
   const onStatusRef = useRef(onStatus);
@@ -93,8 +101,13 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
       ? import.meta.env.VITE_BACKEND_HOST || "localhost:3001"
       : window.location.host;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    let wsUrl = `${protocol}//${backendHost}/ws/session?id=${encodeURIComponent(sessionId)}`;
-    if (service) wsUrl += `&service=${encodeURIComponent(service)}`;
+    let wsUrl: string;
+    if (containerId) {
+      wsUrl = `${protocol}//${backendHost}/ws/container-exec?container=${encodeURIComponent(containerId)}`;
+    } else {
+      wsUrl = `${protocol}//${backendHost}/ws/session?id=${encodeURIComponent(sessionId ?? "")}`;
+      if (service) wsUrl += `&service=${encodeURIComponent(service)}`;
+    }
     const ws = new WebSocket(wsUrl);
     ws.binaryType = "arraybuffer";
     onStatusRef.current?.("connecting");
@@ -168,7 +181,7 @@ export function Terminal({ sessionId, service, onStatus }: TerminalProps) {
       term.dispose();
       observer.disconnect();
     };
-  }, [sessionId]);
+  }, [sessionId, containerId]);
 
   return <div ref={containerRef} className="h-full w-full overflow-hidden" />;
 }

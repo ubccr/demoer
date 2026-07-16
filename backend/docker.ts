@@ -92,6 +92,59 @@ export async function resizeExec(
   await exec.resize({ h: rows, w: cols });
 }
 
+// Identify a container by the compose labels demoer sets. Returns null for
+// containers that aren't part of a demoer session, so callers can reject
+// exec/log requests for arbitrary host containers.
+export async function getDemoerContainerInfo(
+  containerId: string,
+): Promise<{ project: string; service: string; name: string } | null> {
+  try {
+    const info = await docker.getContainer(containerId).inspect();
+    const project = info.Config?.Labels?.["com.docker.compose.project"];
+    if (!project || !project.startsWith("demoer-")) return null;
+    return {
+      project,
+      service: info.Config?.Labels?.["com.docker.compose.service"] ?? "",
+      name: (info.Name ?? "").replace(/^\//, ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Non-multiplexed containers (TTY) return raw log bytes; everything else is
+// framed with an 8-byte header per chunk ([stream(1) pad(3) length(4)]).
+function demuxLogBuffer(buf: Buffer): string {
+  const parts: Buffer[] = [];
+  let i = 0;
+  while (i + 8 <= buf.length) {
+    const len = buf.readUInt32BE(i + 4);
+    const start = i + 8;
+    const end = start + len;
+    if (end > buf.length) break;
+    parts.push(buf.subarray(start, end));
+    i = end;
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+// Fetch the last `tail` lines of a container's combined stdout/stderr.
+export async function getContainerLogs(
+  containerId: string,
+  tail = 500,
+): Promise<string> {
+  const container = docker.getContainer(containerId);
+  const info = await container.inspect();
+  const raw = (await container.logs({
+    stdout: true,
+    stderr: true,
+    tail,
+    timestamps: false,
+    follow: false,
+  })) as unknown as Buffer;
+  return info.Config?.Tty ? raw.toString("utf8") : demuxLogBuffer(raw);
+}
+
 /**
  * Get the host-mapped port for a container's internal port.
  * Requires the compose service to publish ports (e.g. `ports: ["0:80"]`).
