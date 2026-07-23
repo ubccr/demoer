@@ -201,6 +201,9 @@ function TutorialPage() {
   // the id of the currently selected tab. Reset whenever the session relaunches.
   const [extraTerms, setExtraTerms] = useState<TermTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | undefined>(undefined);
+  // The tab to give keyboard focus on mount — set when the user adds a terminal
+  // so the new shell is ready to type into. Only that Terminal reads it (at mount).
+  const [focusTermId, setFocusTermId] = useState<string | undefined>(undefined);
   const { setActiveSession } = useActiveSession();
 
   // --- Layout: collapsible tutorial pane + horizontal/vertical split ---
@@ -575,6 +578,7 @@ function TutorialPage() {
       { id, service, label: `${service} (${nth})`, closable: true },
     ]);
     setActiveTab(id);
+    setFocusTermId(id);
   };
 
   const closeTerminal = (id: string) => {
@@ -936,6 +940,7 @@ function TutorialPage() {
                           sessionId={launch.sessionId}
                           service={tab.service}
                           termId={tab.id}
+                          autoFocus={tab.id === focusTermId}
                           onStatus={handleStatus(tab.id)}
                         />
                       </TabsContent>

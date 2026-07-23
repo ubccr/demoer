@@ -28,6 +28,9 @@ interface TerminalProps {
   // When set, attaches a raw exec shell to this container (admin status page)
   // instead of the tutorial session terminal. Takes precedence over sessionId.
   containerId?: string;
+  // Give the terminal keyboard focus on mount, so a freshly opened tab is ready
+  // to type into without a click. Read once at mount.
+  autoFocus?: boolean;
   onStatus?: (status: TerminalConnState) => void;
 }
 
@@ -44,6 +47,7 @@ export function Terminal({
   service,
   termId,
   containerId,
+  autoFocus,
   onStatus,
 }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -79,6 +83,7 @@ export function Terminal({
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
     term.open(containerRef.current!);
+    if (autoFocus) term.focus();
     const el = containerRef.current!;
     let disposed = false;
 
