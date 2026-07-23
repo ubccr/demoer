@@ -5,7 +5,7 @@
   "main": "index.ts",
   "scripts": {
     "dev": "LOG_LEVEL=debug tsx watch --env-file=../.env index.ts",
-    "start": "tsx --env-file=../.env index.ts",
+    "start": "tsx",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=../.env db/migrate.ts",
     "db:push": "drizzle-kit push",
