@@ -6,7 +6,17 @@ import "@xterm/xterm/css/xterm.css";
 import Color from "colorjs.io";
 import { useTheme } from "./theme-provider";
 
-export type TerminalConnState = "connecting" | "open" | "closed";
+export type TerminalConnState =
+  | "connecting"
+  | "open"
+  | "reconnecting"
+  | "closed";
+
+// Reconnect backoff for unexpectedly dropped sockets. Starts fast (a blip is
+// usually over in a second or two) and tops out so a long outage doesn't spin.
+const RECONNECT_BASE_MS = 500;
+const RECONNECT_MAX_MS = 10_000;
+const RECONNECT_MAX_ATTEMPTS = 10;
 
 interface TerminalProps {
   sessionId?: string;
@@ -36,37 +46,30 @@ export function Terminal({
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
 
-  const rootElement = document.documentElement;
-
-  const term = new XTerm({
-    cursorBlink: true,
-    fontFamily: '"Cascadia Code", "Fira Code", "JetBrains Mono", monospace',
-    fontSize: 14,
-    lineHeight: 1.4,
-    theme: {
+  useEffect(() => {
+    const theme = () => ({
       background: getCssColor("--background"),
       foreground: getCssColor("--foreground"),
       cursor: getCssColor("--primary"),
       selectionBackground: getCssColor("--accent"),
-    },
-  });
+    });
 
-  // update terminal colors on theme switch
-  const observer = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
-      if (mutation.attributeName === "class") {
-        term.options.theme = {
-          background: getCssColor("--background"),
-          foreground: getCssColor("--foreground"),
-          cursor: getCssColor("--primary"),
-          selectionBackground: getCssColor("--accent"),
-        };
+    const term = new XTerm({
+      cursorBlink: true,
+      fontFamily: '"Cascadia Code", "Fira Code", "JetBrains Mono", monospace',
+      fontSize: 14,
+      lineHeight: 1.4,
+      theme: theme(),
+    });
+
+    // Repaint the terminal colors when the app toggles light/dark.
+    const themeObserver = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.attributeName === "class") term.options.theme = theme();
       }
     });
-  });
-  observer.observe(rootElement, { attributes: true });
+    themeObserver.observe(document.documentElement, { attributes: true });
 
-  useEffect(() => {
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.loadAddon(new WebLinksAddon());
@@ -108,9 +111,12 @@ export function Terminal({
       wsUrl = `${protocol}//${backendHost}/ws/session?id=${encodeURIComponent(sessionId ?? "")}`;
       if (service) wsUrl += `&service=${encodeURIComponent(service)}`;
     }
-    const ws = new WebSocket(wsUrl);
-    ws.binaryType = "arraybuffer";
-    onStatusRef.current?.("connecting");
+    // The live socket. Reassigned on every reconnect; the xterm instance and its
+    // scrollback are deliberately kept across attempts so the user's output
+    // history survives a blip.
+    let ws: WebSocket | null = null;
+    let attempts = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Fit to the container and tell the PTY the new size. The column count
     // depends on the measured character width, so this must run with the real
@@ -121,40 +127,100 @@ export function Terminal({
       if (disposed) return;
       if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
       fitAddon.fit();
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws?.readyState === WebSocket.OPEN) {
         const { cols, rows } = term;
         ws.send(JSON.stringify({ type: "resize", cols, rows }));
       }
     };
+
+    const scheduleReconnect = () => {
+      if (disposed || retryTimer) return;
+      if (attempts >= RECONNECT_MAX_ATTEMPTS) {
+        onStatusRef.current?.("closed");
+        return;
+      }
+      // Exponential backoff with jitter so many terminals in one page (and many
+      // clients after a server restart) don't retry in lockstep.
+      const delay = Math.min(
+        RECONNECT_BASE_MS * 2 ** attempts,
+        RECONNECT_MAX_MS,
+      );
+      attempts++;
+      retryTimer = setTimeout(
+        () => {
+          retryTimer = null;
+          connect();
+        },
+        delay + Math.random() * 250,
+      );
+    };
+
+    function connect() {
+      if (disposed) return;
+      const reconnecting = attempts > 0;
+      onStatusRef.current?.(reconnecting ? "reconnecting" : "connecting");
+
+      const sock = new WebSocket(wsUrl);
+      sock.binaryType = "arraybuffer";
+      ws = sock;
+
+      sock.onopen = () => {
+        if (disposed) return;
+        onStatusRef.current?.("open");
+        attempts = 0;
+        // Re-fit on connect: the size measured at mount may predate the font
+        // load, and the PTY needs authoritative dimensions before output starts.
+        fitAndResize();
+      };
+
+      sock.onmessage = (e) => {
+        if (e.data instanceof ArrayBuffer) {
+          term.write(new Uint8Array(e.data));
+        } else {
+          term.write(e.data as string);
+        }
+      };
+
+      sock.onclose = (e) => {
+        if (disposed || ws !== sock) return;
+        ws = null;
+        // A clean close is the backend ending things on purpose — the shell
+        // exited, the container went away, or auth was rejected. Reconnecting
+        // would just respawn a shell the user closed, so don't.
+        if (e.wasClean) {
+          onStatusRef.current?.("closed");
+          return;
+        }
+        scheduleReconnect();
+      };
+
+      // onclose always follows onerror, so let it do the messaging and retrying.
+      sock.onerror = () => {};
+    }
+
+    connect();
 
     fitAndResize();
     // Refit once the custom terminal font finishes loading; the initial fit may
     // have measured a fallback font and chosen the wrong column count.
     document.fonts.ready.then(fitAndResize);
 
-    ws.onopen = () => {
-      if (!disposed) onStatusRef.current?.("open");
-      // Re-fit on connect: the size measured at mount may predate the font load,
-      // and the PTY needs the authoritative dimensions before output starts.
-      fitAndResize();
-    };
-
-    ws.onmessage = (e) => {
-      if (e.data instanceof ArrayBuffer) {
-        term.write(new Uint8Array(e.data));
-      } else {
-        term.write(e.data as string);
+    // Coming back from sleep or regaining connectivity is a much better signal
+    // than the backoff clock — retry immediately instead of waiting it out.
+    const retryNow = () => {
+      if (disposed || ws || !navigator.onLine) return;
+      if (attempts >= RECONNECT_MAX_ATTEMPTS) return;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
       }
+      connect();
     };
-
-    ws.onclose = () => {
-      if (!disposed) onStatusRef.current?.("closed");
-      term.writeln("\r\n\x1b[90m[session ended]\x1b[0m");
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retryNow();
     };
-
-    ws.onerror = () => {
-      term.writeln("\r\n\x1b[31m[connection error]\x1b[0m");
-    };
+    window.addEventListener("online", retryNow);
+    document.addEventListener("visibilitychange", onVisible);
 
     // Prevent browser/parent components from stealing Tab key
     term.attachCustomKeyEventHandler((event) => {
@@ -166,7 +232,7 @@ export function Terminal({
     });
 
     term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(data);
+      if (ws?.readyState === WebSocket.OPEN) ws.send(data);
     });
 
     const observer = new ResizeObserver(() => fitAndResize());
@@ -174,12 +240,16 @@ export function Terminal({
 
     return () => {
       // Suppress status callbacks during teardown so onclose doesn't call
-      // setState on an unmounting parent.
+      // setState on an unmounting parent — and so it doesn't reconnect.
       disposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener("online", retryNow);
+      document.removeEventListener("visibilitychange", onVisible);
       clearHandler.dispose();
-      ws.close();
+      ws?.close();
       term.dispose();
       observer.disconnect();
+      themeObserver.disconnect();
     };
   }, [sessionId, containerId]);
 

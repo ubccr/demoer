@@ -549,13 +549,18 @@ function TutorialPage() {
   };
 
   const conns = Object.values(connByService);
-  const connState: TerminalConnState | undefined = conns.includes("open")
-    ? "open"
-    : conns.includes("connecting")
-      ? "connecting"
-      : conns.length > 0
-        ? "closed"
-        : undefined;
+  // Reconnecting outranks open: with several terminals up, a dropped one is the
+  // thing worth surfacing. "closed" stays last so one exited shell doesn't
+  // report the whole session as down.
+  const connState: TerminalConnState | undefined = conns.includes("reconnecting")
+    ? "reconnecting"
+    : conns.includes("open")
+      ? "open"
+      : conns.includes("connecting")
+        ? "connecting"
+        : conns.length > 0
+          ? "closed"
+          : undefined;
   const startedSuspended =
     launch.status === "ready" &&
     !!launch.sessionStatus &&
@@ -566,6 +571,9 @@ function TutorialPage() {
   if (connState === "open") {
     connLabel = "Connected";
     connTone = "text-green-500";
+  } else if (connState === "reconnecting") {
+    connLabel = "Reconnecting…";
+    connTone = "text-amber-500";
   } else if (connState === "closed") {
     connLabel = "Disconnected";
     connTone = "text-destructive";
