@@ -246,7 +246,17 @@ export function attachClient(term: LiveTerminal, ws: WSContext): void {
   term.clients.add(ws)
 
   if (ws.readyState === WS_OPEN) {
+    // Bracket the replay so the client can mute its upstream while it parses.
+    // Retained output contains device queries the program asked earlier — cursor
+    // position, device attributes, foreground/background colour — and a terminal
+    // emulator answers those as it parses, with no way to tell a replayed
+    // question from a live one. Unmuted, the answers are delivered to whatever
+    // is on the PTY *now* (usually a shell at a prompt, echoing) and show up as
+    // typed junk. Server->client payloads are otherwise always binary, so a
+    // string frame is unambiguous.
+    ws.send(JSON.stringify({ type: "replay", state: "start" }))
     for (const chunk of term.chunks) ws.send(new Uint8Array(chunk))
+    ws.send(JSON.stringify({ type: "replay", state: "end" }))
   }
 
   log.debug(

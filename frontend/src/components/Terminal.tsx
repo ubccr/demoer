@@ -39,6 +39,22 @@ interface TerminalProps {
   onStatus?: (status: TerminalConnState) => void;
 }
 
+// Control frames the backend sends as JSON strings, alongside the binary
+// terminal output. Currently only replay bracketing.
+type ControlFrame = { type: "replay"; state: "start" | "end" };
+
+function parseControlFrame(data: string): ControlFrame | null {
+  try {
+    const parsed = JSON.parse(data) as Partial<ControlFrame>;
+    return parsed && parsed.type === "replay"
+      ? (parsed as ControlFrame)
+      : null;
+  } catch {
+    // Not JSON, so it's terminal output after all.
+    return null;
+  }
+}
+
 function getCssColor(varName: string): string {
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue(varName)
@@ -91,6 +107,10 @@ export function Terminal({
     if (autoFocus) term.focus();
     const el = containerRef.current!;
     let disposed = false;
+    // True while the server's replay is being parsed. Nothing the emulator
+    // produces during that window belongs on the wire, and out-of-band buffer
+    // surgery has to hold off too — see the replay frames in onmessage.
+    let replaying = false;
 
     // `clear` erases the visible screen but leaves the scrollback, so old output
     // stays scrolled above. Detect a full-screen erase and also drop the
@@ -101,7 +121,15 @@ export function Terminal({
     // So treat mode 2, or mode 0 issued from the home position, as a full clear.
     // Only on the normal buffer — full-screen apps (vim, less, …) repaint on the
     // alternate buffer (no scrollback). We return false so xterm still erases.
+    // Never during a replay. The trim runs in a microtask, which cannot execute
+    // until xterm's write loop yields — and that loop drains as many queued
+    // chunks as it can fit in 12ms. Replayed history arrives as one burst, so a
+    // `clear` from the middle of it would fire only after the chunks that
+    // followed had already been parsed, and `term.clear()` keeps just the cursor
+    // line. Skipping it leaves more scrollback than the live terminal had, which
+    // is a cosmetic difference; running it eats the output after the clear.
     const clearHandler = term.parser.registerCsiHandler({ final: "J" }, (params) => {
+      if (replaying) return false;
       const mode = typeof params[0] === "number" ? params[0] : 0;
       const buf = term.buffer.active;
       const clearsWholeScreen =
@@ -172,6 +200,7 @@ export function Terminal({
 
     function connect() {
       if (disposed) return;
+      replaying = false;
       const reconnecting = attempts > 0;
       onStatusRef.current?.(reconnecting ? "reconnecting" : "connecting");
 
@@ -185,7 +214,17 @@ export function Terminal({
         // the screen and scrollback first and rebuild from that. The server's
         // ring is the single source of truth for history; keeping our own copy
         // and asking for a delta means two counters that can drift apart.
-        term.reset();
+        //
+        // RIS in-band rather than term.reset(): xterm's reset() is synchronous
+        // and, in its own words, "does not clear input buffers and does not
+        // reset the parser, thus the terminal will continue to apply pending
+        // input data". Bytes still queued from the dropped socket would land on
+        // top of the fresh replay, and a socket cut mid-escape-sequence would
+        // leave the parser part-way through one — so the replay's opening bytes
+        // get eaten as that sequence's parameters. Writing ESC c queues the
+        // reset at the right point in the stream instead: after whatever the old
+        // connection left pending, before the first replayed byte.
+        term.write("\x1bc");
         onStatusRef.current?.("open");
         attempts = 0;
         // Re-fit on connect: the size measured at mount may predate the font
@@ -194,13 +233,36 @@ export function Terminal({
       };
 
       sock.onmessage = (e) => {
-        if (e.data instanceof ArrayBuffer) term.write(new Uint8Array(e.data));
-        else term.write(e.data as string);
+        if (e.data instanceof ArrayBuffer) {
+          term.write(new Uint8Array(e.data));
+          return;
+        }
+        // Terminal output always arrives binary, so a string is a control frame.
+        const frame = parseControlFrame(e.data as string);
+        if (!frame) {
+          term.write(e.data as string);
+          return;
+        }
+        if (frame.type === "replay") {
+          if (frame.state === "start") {
+            replaying = true;
+            return;
+          }
+          // xterm parses writes asynchronously, so the replay's device-query
+          // answers are still to come even though its last byte has arrived.
+          // An empty write queues behind them and unmutes once they're through.
+          term.write("", () => {
+            replaying = false;
+          });
+        }
       };
 
       sock.onclose = (e) => {
         if (disposed || ws !== sock) return;
         ws = null;
+        // A socket dropped mid-replay never sends its end frame; without this
+        // the terminal would stay muted for good.
+        replaying = false;
         // 1000 means the backend ended this terminal on purpose — the shell
         // exited, it was closed from another tab, or there was nothing to attach
         // to. Anything else (1006 abnormal, 1011 attach failure, a reaped
@@ -216,17 +278,43 @@ export function Terminal({
       sock.onerror = () => {};
     }
 
-    connect();
+    // Attach only once the terminal has a real, font-measured size — and fit it
+    // before connecting, never after.
+    //
+    // The server replays its entire buffer the instant we attach. Resizing after
+    // that reflows output a full-screen app (vim, top, less) drew for the old
+    // geometry, and the screen stays wrong until the app happens to repaint. A
+    // background tab restored on reload is exactly that case: `keepMounted` puts
+    // it in the DOM hidden, so it has no measurable size, the fit is skipped, and
+    // the replay lands in a default 80x24 grid that gets reshaped the moment the
+    // tab is first shown.
+    //
+    // Waiting costs nothing here: the shell is durable server-side and its whole
+    // history is replayed whenever we do attach, so a tab that is never opened
+    // has simply not missed anything.
+    let started = false;
+    let fontsReady = false;
+    const startIfReady = () => {
+      if (disposed || started) return;
+      // The initial fit must measure the real monospace font, not a fallback.
+      if (!fontsReady) return;
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
+      started = true;
+      fitAndResize();
+      connect();
+    };
 
-    fitAndResize();
-    // Refit once the custom terminal font finishes loading; the initial fit may
-    // have measured a fallback font and chosen the wrong column count.
-    document.fonts.ready.then(fitAndResize);
+    document.fonts.ready.then(() => {
+      fontsReady = true;
+      startIfReady();
+    });
+    startIfReady();
 
     // Coming back from sleep or regaining connectivity is a much better signal
     // than the backoff clock — retry immediately instead of waiting it out.
     const retryNow = () => {
-      if (disposed || ws || !navigator.onLine) return;
+      // `started` gates the first attach on a measurable size; don't jump it.
+      if (disposed || !started || ws || !navigator.onLine) return;
       if (attempts >= RECONNECT_MAX_ATTEMPTS) return;
       if (retryTimer) {
         clearTimeout(retryTimer);
@@ -250,10 +338,19 @@ export function Terminal({
     });
 
     term.onData((data) => {
+      // Drop everything the emulator emits while the replay is being parsed.
+      // Almost all of it is answers to the replayed device queries; a keystroke
+      // caught in the window is a fair trade, since it would be aimed at a
+      // screen that is still being rebuilt.
+      if (replaying) return;
       if (ws?.readyState === WebSocket.OPEN) ws.send(data);
     });
 
-    const observer = new ResizeObserver(() => fitAndResize());
+    // Also the trigger that opens a background tab's connection: a hidden panel
+    // reports no size, and this fires when it's first shown.
+    const observer = new ResizeObserver(() =>
+      started ? fitAndResize() : startIfReady(),
+    );
     observer.observe(el);
 
     return () => {
