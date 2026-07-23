@@ -11,6 +11,7 @@ import { z } from "zod";
 import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkAlert } from "remark-github-blockquote-alert";
 import rehypeExternalLinks from "rehype-external-links";
 import { Terminal } from "@/components/Terminal";
 import type { TerminalConnState } from "@/components/Terminal";
@@ -685,7 +686,7 @@ function TutorialPage() {
             <div ref={pageScrollRef} className="flex-1 min-h-0 overflow-y-auto p-6">
               <article className="prose prose-sm dark:prose-invert max-w-none">
                 <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
+                  remarkPlugins={[remarkGfm, remarkAlert]}
                   rehypePlugins={[
                     // Open external links in a new tab; in-page anchors and
                     // footnotes are left as same-tab. rel guards against
