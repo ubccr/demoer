@@ -12,6 +12,7 @@ import {
   stopSessionContainers,
   startSessionContainers,
 } from "./docker.js"
+import { killSessionTerminals } from "./terminals.js"
 import { db, schema } from "./db/index.js"
 import { markTutorialEnded } from "./tracking.js"
 import { sessionLog as log } from "./debug.js"
@@ -204,6 +205,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
     await persistStatus(sessionId, "stopping")
     emitSessionChange(rt.userId)
   }
+  killSessionTerminals(sessionId)
   await markTutorialEnded(sessionId).catch(() => { /* tracking best-effort */ })
 
   let composePath = rt?.composePath
@@ -235,6 +237,8 @@ export async function resetSession(sessionId: string): Promise<boolean> {
   const rt = sessions.get(sessionId)
   if (!rt) return false
 
+  // The containers (and their exec'd shells) are about to be destroyed.
+  killSessionTerminals(sessionId)
   await composeDown(sessionId, rt.composePath, rt.slug)
   await composeUp(sessionId, rt.composePath, rt.slug)
 
@@ -254,6 +258,10 @@ export async function resetSession(sessionId: string): Promise<boolean> {
 
 // --- idle sweep (periodic, restart-safe) ---
 
+// Note: terminals are deliberately NOT torn down here. `docker pause` freezes the
+// exec'd processes and the held streams survive unpause, so a student who wanders
+// off and comes back finds their shell and its running command exactly as they
+// left them. Only stop/reset/delete destroy terminals.
 async function suspend(sessionId: string, rt: Runtime): Promise<void> {
   log.info({ sessionId }, "idle sweep: suspending session (pause)")
   await pauseSessionContainers(sessionId)
@@ -264,6 +272,8 @@ async function suspend(sessionId: string, rt: Runtime): Promise<void> {
 
 async function forceStop(sessionId: string, rt: Runtime): Promise<void> {
   log.info({ sessionId }, "idle sweep: stopping suspended session (docker stop)")
+  // docker stop kills the exec'd processes; drop the now-dead streams.
+  killSessionTerminals(sessionId)
   await stopSessionContainers(sessionId)
   rt.status = "stopped"
   await persistStatus(sessionId, "stopped")

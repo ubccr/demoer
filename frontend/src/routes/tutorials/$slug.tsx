@@ -467,6 +467,45 @@ function TutorialPage() {
     });
   }, [readySessionId, currentPage]);
 
+  // Restore extra terminals after a reload. The backend keeps each exec alive for
+  // the life of the session, so any terminal whose id isn't one of the base
+  // service tabs is an extra shell this user opened earlier — rebuild its tab and
+  // let <Terminal> reattach to the still-running shell.
+  useEffect(() => {
+    if (!readySessionId) return;
+    let cancelled = false;
+    apiFetch<{ terminals: { termId: string; service: string }[] }>(
+      `/sessions/${readySessionId}/terminals`,
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setExtraTerms((prev) => {
+          const known = new Set([
+            ...(launch.status === "ready" ? (launch.services ?? []) : []),
+            ...prev.map((t) => t.id),
+          ]);
+          const restored = res.terminals
+            .filter((t) => !known.has(t.termId) && t.termId !== "primary")
+            .map((t, i) => ({
+              id: t.termId,
+              service: t.service,
+              label: `${t.service} (${prev.length + i + 2})`,
+              closable: true,
+            }));
+          return restored.length > 0 ? [...prev, ...restored] : prev;
+        });
+      })
+      .catch(() => {
+        /* best-effort — a missing list just means no tabs to restore */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Only on session identity change: re-running on every render would fight
+    // with the user adding and closing tabs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readySessionId]);
+
   // Live terminal connection state, keyed by tab id so each terminal (including
   // multiple shells into the same service) tracks independently. Drives the
   // status label above the terminal.
@@ -546,6 +585,16 @@ function TutorialPage() {
       return next;
     });
     setActiveTab((cur) => (cur === id ? baseTabs[0]?.id : cur));
+    // Closing a tab is deliberate, so tear the shell down server-side. Merely
+    // unmounting (navigating away) leaves it running to reattach to later.
+    if (readySessionId) {
+      apiFetch(
+        `/sessions/${readySessionId}/terminals/${encodeURIComponent(id)}/close`,
+        { method: "POST" },
+      ).catch(() => {
+        /* best-effort — it'll be reaped when the session stops */
+      });
+    }
   };
 
   const conns = Object.values(connByService);
@@ -886,6 +935,7 @@ function TutorialPage() {
                         <Terminal
                           sessionId={launch.sessionId}
                           service={tab.service}
+                          termId={tab.id}
                           onStatus={handleStatus(tab.id)}
                         />
                       </TabsContent>

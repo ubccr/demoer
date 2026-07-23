@@ -46,6 +46,15 @@ import type {
     SessionInfoResponse,
     MineSessionResponse,
 } from "./types.js";
+import {
+    getOrCreateTerminal,
+    attachClient,
+    detachClient,
+    writeInput,
+    listTerminals,
+    killTerminal,
+    type LiveTerminal,
+} from "./terminals.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createWakeLatch } from "./sse.js";
 import { listTutorials, getTutorial, getSessionInfo } from "./tutorials.js";
@@ -559,6 +568,30 @@ app.post("/api/sessions/:id/reset", async (c) => {
     }
 });
 
+// The session's live server-side terminals. Because execs outlive the WebSocket,
+// a reloading client uses this to rebuild its tab bar and reattach to every shell
+// it had open (including extra ones, whose ids are client-generated).
+app.get("/api/sessions/:id/terminals", (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    return c.json({ terminals: listTerminals(id) });
+});
+
+// Explicitly close one terminal (the user closed the tab, rather than merely
+// navigating away). Without this every detach would be ambiguous.
+app.post("/api/sessions/:id/terminals/:termId/close", (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    const denied = checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    killTerminal(id, c.req.param("termId"));
+    return c.json({ ok: true });
+});
+
 // Stop a session: tear down its containers + volumes permanently.
 app.post("/api/sessions/:id/delete", async (c) => {
     const user = c.get("user");
@@ -900,11 +933,18 @@ app.get(
         const session = c.get("pending");
         const sessionId = c.req.query("id")!;
         const target = resolveTerminalTarget(session, c.req.query("service"));
-        let handle: { execId: string; socket: Duplex } | null = null;
+        // Stable per-terminal id. Base tabs fall back to the service name so they
+        // reattach naturally across reloads; extra shells supply a uuid.
+        const termId = c.req.query("term") || target.service;
+        // Absolute byte offset the client has already rendered (see attachClient).
+        const from = Number(c.req.query("from")) || 0;
+        let term: LiveTerminal | null = null;
 
         wsLog.debug(
             {
                 service: target.service,
+                termId,
+                from,
                 targetContainerId: target.containerId?.slice(0, 12),
                 targetShell: target.shell,
                 targetUser: target.user || "(default)",
@@ -921,32 +961,34 @@ app.get(
                     return;
                 }
                 try {
-                    handle = await execSession(target.containerId, target.shell, target.user, target.workdir);
-                    handle.socket.on("data", (chunk: Buffer) => {
-                        if (ws.readyState === WS_OPEN)
-                            ws.send(new Uint8Array(chunk));
+                    term = await getOrCreateTerminal({
+                        sessionId,
+                        termId,
+                        service: target.service,
+                        containerId: target.containerId,
+                        shell: target.shell,
+                        user: target.user,
+                        workdir: target.workdir,
                     });
-                    handle.socket.on("end", () => ws.close());
-                    handle.socket.on("error", (err: Error) => {
-                        wsLog.error({ err }, "Docker stream error");
-                        ws.close();
-                    });
+                    attachClient(term, ws, from);
                 } catch (err) {
-                    wsLog.error({ err }, "Failed to exec in container");
+                    wsLog.error({ err, termId }, "Failed to attach terminal");
                     ws.close();
                 }
             },
             onMessage(event) {
-                if (!handle) return;
+                if (!term) return;
                 if (typeof event.data === "string") {
-                    if (handleResizeMessage(handle.execId, event.data)) return;
-                    handle.socket.write(event.data);
+                    if (handleResizeMessage(term.execId, event.data)) return;
+                    writeInput(term, event.data);
                 } else {
-                    handle.socket.write(Buffer.from(event.data as ArrayBuffer));
+                    writeInput(term, Buffer.from(event.data as ArrayBuffer));
                 }
             },
-            onClose() {
-                if (handle) handle.socket.end();
+            onClose(_event, ws) {
+                // Detach only — the exec deliberately outlives this socket so a
+                // reconnect or reload resumes the same shell.
+                if (term) detachClient(term, ws);
                 releaseSession(sessionId);
             },
         };
@@ -1114,6 +1156,28 @@ const idleSweepTimer = setInterval(() => {
     idleSweep().catch((err) => logger.error({ err }, "idle sweep failed"));
 }, IDLE_SWEEP_INTERVAL_MS);
 
+// WebSocket heartbeat. Now that execs outlive their socket, a dead-but-undetected
+// client would otherwise hold the session's refCount above zero forever and the
+// idle sweep would never pause it (sessions.ts skips refCount > 0). TCP alone can
+// take hours to notice a vanished peer, so ping and reap unanswered sockets.
+const WS_HEARTBEAT_MS = 30_000;
+const alive = new WeakSet<import("ws").WebSocket>();
+wss.on("connection", (socket) => {
+    alive.add(socket);
+    socket.on("pong", () => alive.add(socket));
+});
+const wsHeartbeatTimer = setInterval(() => {
+    for (const socket of wss.clients) {
+        if (!alive.has(socket)) {
+            wsLog.debug("terminating unresponsive websocket");
+            socket.terminate();
+            continue;
+        }
+        alive.delete(socket);
+        socket.ping();
+    }
+}, WS_HEARTBEAT_MS);
+
 // Unified upgrade handler: proxy WS first, then hono-ws for terminal routes
 server.on("upgrade", async (request, socket, head) => {
     // 1. Host-based proxy WebSocket connections
@@ -1163,6 +1227,7 @@ function shutdown() {
     logger.info("Shutting down...");
     clearInterval(classSweepTimer);
     clearInterval(idleSweepTimer);
+    clearInterval(wsHeartbeatTimer);
 
     // Terminate live terminal sockets. wss.close() only stops accepting NEW
     // connections; existing ones would otherwise keep the process (and the HTTP

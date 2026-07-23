@@ -21,6 +21,10 @@ const RECONNECT_MAX_ATTEMPTS = 10;
 interface TerminalProps {
   sessionId?: string;
   service?: string;
+  // Stable id for this terminal across reconnects and reloads. The backend keeps
+  // the exec alive keyed by it, so reattaching resumes the same shell rather than
+  // spawning a new one. Defaults server-side to the service name.
+  termId?: string;
   // When set, attaches a raw exec shell to this container (admin status page)
   // instead of the tutorial session terminal. Takes precedence over sessionId.
   containerId?: string;
@@ -38,6 +42,7 @@ function getCssColor(varName: string): string {
 export function Terminal({
   sessionId,
   service,
+  termId,
   containerId,
   onStatus,
 }: TerminalProps) {
@@ -104,12 +109,13 @@ export function Terminal({
       ? import.meta.env.VITE_BACKEND_HOST || "localhost:3001"
       : window.location.host;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    let wsUrl: string;
+    let baseUrl: string;
     if (containerId) {
-      wsUrl = `${protocol}//${backendHost}/ws/container-exec?container=${encodeURIComponent(containerId)}`;
+      baseUrl = `${protocol}//${backendHost}/ws/container-exec?container=${encodeURIComponent(containerId)}`;
     } else {
-      wsUrl = `${protocol}//${backendHost}/ws/session?id=${encodeURIComponent(sessionId ?? "")}`;
-      if (service) wsUrl += `&service=${encodeURIComponent(service)}`;
+      baseUrl = `${protocol}//${backendHost}/ws/session?id=${encodeURIComponent(sessionId ?? "")}`;
+      if (service) baseUrl += `&service=${encodeURIComponent(service)}`;
+      if (termId) baseUrl += `&term=${encodeURIComponent(termId)}`;
     }
     // The live socket. Reassigned on every reconnect; the xterm instance and its
     // scrollback are deliberately kept across attempts so the user's output
@@ -117,6 +123,11 @@ export function Terminal({
     let ws: WebSocket | null = null;
     let attempts = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    // Absolute count of bytes already written to xterm. Sent as `from` on every
+    // connect so the server replays only what we missed: a fresh mount asks from
+    // 0 and gets the retained scrollback, while a reconnecting terminal (whose
+    // xterm still holds prior output) doesn't get it echoed back twice.
+    let bytesRendered = 0;
 
     // Fit to the container and tell the PTY the new size. The column count
     // depends on the measured character width, so this must run with the real
@@ -160,7 +171,7 @@ export function Terminal({
       const reconnecting = attempts > 0;
       onStatusRef.current?.(reconnecting ? "reconnecting" : "connecting");
 
-      const sock = new WebSocket(wsUrl);
+      const sock = new WebSocket(`${baseUrl}&from=${bytesRendered}`);
       sock.binaryType = "arraybuffer";
       ws = sock;
 
@@ -175,9 +186,12 @@ export function Terminal({
 
       sock.onmessage = (e) => {
         if (e.data instanceof ArrayBuffer) {
+          bytesRendered += e.data.byteLength;
           term.write(new Uint8Array(e.data));
         } else {
-          term.write(e.data as string);
+          const text = e.data as string;
+          bytesRendered += new Blob([text]).size;
+          term.write(text);
         }
       };
 
@@ -251,7 +265,7 @@ export function Terminal({
       observer.disconnect();
       themeObserver.disconnect();
     };
-  }, [sessionId, containerId]);
+  }, [sessionId, containerId, termId]);
 
   return <div ref={containerRef} className="h-full w-full overflow-hidden" />;
 }
