@@ -53,6 +53,7 @@ import {
     writeInput,
     listTerminals,
     killTerminal,
+    subscribeTerminalEvents,
     type LiveTerminal,
 } from "./terminals.js";
 import { createRateLimiter } from "./rate-limit.js";
@@ -424,13 +425,26 @@ app.get("/api/sessions/events", async (c) => {
     return streamSSE(c, async (stream) => {
         const latch = createWakeLatch();
         let changed = false;
+        // Sessions of this user whose terminal set changed since the last flush.
+        const termChanged = new Set<string>();
         const unsubscribe = subscribeSessionEvents((uid) => {
             if (uid !== userId) return;
             changed = true;
             latch.signal();
         });
-        stream.onAbort(() => {
+        // Terminal events carry only a sessionId, so resolve the owner here —
+        // terminals.ts can't import sessions.ts without an import cycle.
+        const unsubscribeTerminals = subscribeTerminalEvents((sessionId) => {
+            if (getSessionOwner(sessionId) !== userId) return;
+            termChanged.add(sessionId);
+            latch.signal();
+        });
+        const unsubscribeAll = () => {
             unsubscribe();
+            unsubscribeTerminals();
+        };
+        stream.onAbort(() => {
+            unsubscribeAll();
             latch.signal();
         });
 
@@ -449,13 +463,24 @@ app.get("/api/sessions/events", async (c) => {
                     });
                     continue;
                 }
+                if (termChanged.size > 0) {
+                    const ids = [...termChanged];
+                    termChanged.clear();
+                    for (const id of ids) {
+                        await stream.writeSSE({
+                            event: "terminals",
+                            data: id,
+                        });
+                    }
+                    continue;
+                }
                 await latch.wait(SSE_HEARTBEAT_MS);
                 if (stream.aborted) break;
-                if (!changed)
+                if (!changed && termChanged.size === 0)
                     await stream.writeSSE({ event: "ping", data: "" });
             }
         } finally {
-            unsubscribe();
+            unsubscribeAll();
         }
     });
 });
@@ -936,15 +961,12 @@ app.get(
         // Stable per-terminal id. Base tabs fall back to the service name so they
         // reattach naturally across reloads; extra shells supply a uuid.
         const termId = c.req.query("term") || target.service;
-        // Absolute byte offset the client has already rendered (see attachClient).
-        const from = Number(c.req.query("from")) || 0;
         let term: LiveTerminal | null = null;
 
         wsLog.debug(
             {
                 service: target.service,
                 termId,
-                from,
                 targetContainerId: target.containerId?.slice(0, 12),
                 targetShell: target.shell,
                 targetUser: target.user || "(default)",
@@ -957,7 +979,8 @@ app.get(
             async onOpen(_event, ws) {
                 if (!target.containerId) {
                     wsLog.error("No container ID found for service");
-                    ws.close();
+                    // 1000: nothing to attach to, so retrying can't help.
+                    ws.close(1000, "no container");
                     return;
                 }
                 try {
@@ -970,10 +993,13 @@ app.get(
                         user: target.user,
                         workdir: target.workdir,
                     });
-                    attachClient(term, ws, from);
+                    attachClient(term, ws);
                 } catch (err) {
                     wsLog.error({ err, termId }, "Failed to attach terminal");
-                    ws.close();
+                    // 1011, not 1000: a docker hiccup here is transient, and the
+                    // client only stops retrying on 1000. Closing without a code
+                    // used to end the terminal permanently on a momentary failure.
+                    ws.close(1011, "attach failed");
                 }
             },
             onMessage(event) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import {
   createFileRoute,
@@ -471,44 +471,88 @@ function TutorialPage() {
     });
   }, [readySessionId, currentPage]);
 
-  // Restore extra terminals after a reload. The backend keeps each exec alive for
-  // the life of the session, so any terminal whose id isn't one of the base
-  // service tabs is an extra shell this user opened earlier — rebuild its tab and
-  // let <Terminal> reattach to the still-running shell.
-  useEffect(() => {
+  // Ids of the base tabs, read by syncTerminals below (which is defined before
+  // baseTabs exists). Refreshed each render, so reads are always current.
+  const baseTabIdsRef = useRef<string[]>([]);
+  // Every termId the server has ever reported. A tab is only pruned once it has
+  // been confirmed: a terminal the user just added exists as a tab before its
+  // exec does, and a sync racing the WebSocket must not yank it.
+  const confirmedTermIds = useRef<Set<string>>(new Set());
+
+  // Reconcile the tab bar against the session's live terminals, in both
+  // directions: adopt shells this client doesn't know about (a reload, or a tab
+  // opened in another browser tab) and drop tabs whose shell is gone. Execs
+  // outlive the WebSocket, so the server's list — not local state — is the truth.
+  const syncTerminals = useCallback(() => {
     if (!readySessionId) return;
-    let cancelled = false;
     apiFetch<{ terminals: { termId: string; service: string }[] }>(
       `/sessions/${readySessionId}/terminals`,
     )
       .then((res) => {
-        if (cancelled) return;
+        const live = new Set(res.terminals.map((t) => t.termId));
+        for (const id of live) confirmedTermIds.current.add(id);
+        const baseIds = new Set(baseTabIdsRef.current);
+        const stale = (id: string) =>
+          !live.has(id) && !baseIds.has(id) && confirmedTermIds.current.has(id);
+
         setExtraTerms((prev) => {
-          const known = new Set([
-            ...(launch.status === "ready" ? (launch.services ?? []) : []),
-            ...prev.map((t) => t.id),
-          ]);
+          const kept = prev.filter((t) => !stale(t.id));
+          const known = new Set([...baseIds, ...kept.map((t) => t.id)]);
+          // Number new tabs per service, the way addTerminal does — the base tab
+          // is implicitly (1), so extras start at (2). Counting across the whole
+          // list instead would label one extra `app` and one extra `db` as
+          // "app (2)" and "db (3)".
+          // Keyed loosely because a base-less tab can carry an undefined service.
+          const nthByService = new Map<string | undefined, number>();
+          for (const t of kept) {
+            nthByService.set(t.service, (nthByService.get(t.service) ?? 1) + 1);
+          }
           const restored = res.terminals
             .filter((t) => !known.has(t.termId) && t.termId !== "primary")
-            .map((t, i) => ({
-              id: t.termId,
-              service: t.service,
-              label: `${t.service} (${prev.length + i + 2})`,
-              closable: true,
-            }));
-          return restored.length > 0 ? [...prev, ...restored] : prev;
+            .map((t) => {
+              const nth = (nthByService.get(t.service) ?? 1) + 1;
+              nthByService.set(t.service, nth);
+              return {
+                id: t.termId,
+                service: t.service,
+                label: `${t.service} (${nth})`,
+                closable: true,
+              };
+            });
+          if (restored.length === 0 && kept.length === prev.length) return prev;
+          return [...kept, ...restored];
+        });
+
+        // Drop status for pruned tabs so a departed terminal's last state doesn't
+        // keep dragging the connection banner down.
+        setConnByService((prev) => {
+          const next = Object.fromEntries(
+            Object.entries(prev).filter(([id]) => !stale(id)),
+          );
+          return Object.keys(next).length === Object.keys(prev).length
+            ? prev
+            : next;
         });
       })
       .catch(() => {
-        /* best-effort — a missing list just means no tabs to restore */
+        /* best-effort — a missing list just means nothing to reconcile */
       });
-    return () => {
-      cancelled = true;
-    };
-    // Only on session identity change: re-running on every render would fight
-    // with the user adding and closing tabs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readySessionId]);
+
+  // Sync on mount, then whenever the server says this session's terminal set
+  // changed. Without the stream a shell opened or closed in another browser tab
+  // wouldn't surface here until a reload.
+  useEffect(() => {
+    if (!readySessionId) return;
+    syncTerminals();
+    const es = new EventSource("/api/sessions/events", {
+      withCredentials: true,
+    });
+    es.addEventListener("terminals", (e) => {
+      if ((e as MessageEvent).data === readySessionId) syncTerminals();
+    });
+    return () => es.close();
+  }, [readySessionId, syncTerminals]);
 
   // Live terminal connection state, keyed by tab id so each terminal (including
   // multiple shells into the same service) tracks independently. Drives the
@@ -516,8 +560,6 @@ function TutorialPage() {
   const [connByService, setConnByService] = useState<
     Record<string, TerminalConnState>
   >({});
-  const handleStatus = (key: string) => (state: TerminalConnState) =>
-    setConnByService((prev) => ({ ...prev, [key]: state }));
 
   // Base tabs come straight from the launched services (one shell each); when a
   // tutorial exposes no named service we still show a single primary terminal.
@@ -539,6 +581,7 @@ function TutorialPage() {
             },
           ]
       : [];
+  baseTabIdsRef.current = baseTabs.map((t) => t.id);
   const allTabs: TermTab[] = [...baseTabs, ...extraTerms];
 
   // Services a new terminal can open into. Falls back to the primary when the
@@ -582,7 +625,9 @@ function TutorialPage() {
     setFocusTermId(id);
   };
 
-  const closeTerminal = (id: string) => {
+  // Drop an extra tab from the UI. Says nothing about the server-side shell —
+  // callers decide whether it also needs tearing down.
+  const forgetTerminal = (id: string) => {
     setExtraTerms((prev) => prev.filter((t) => t.id !== id));
     setConnByService((prev) => {
       const next = { ...prev };
@@ -590,6 +635,10 @@ function TutorialPage() {
       return next;
     });
     setActiveTab((cur) => (cur === id ? baseTabs[0]?.id : cur));
+  };
+
+  const closeTerminal = (id: string) => {
+    forgetTerminal(id);
     // Closing a tab is deliberate, so tear the shell down server-side. Merely
     // unmounting (navigating away) leaves it running to reattach to later.
     if (readySessionId) {
@@ -599,6 +648,18 @@ function TutorialPage() {
       ).catch(() => {
         /* best-effort — it'll be reaped when the session stops */
       });
+    }
+  };
+
+  const handleStatus = (key: string) => (state: TerminalConnState) => {
+    setConnByService((prev) => ({ ...prev, [key]: state }));
+    // The shell exited, or the terminal was closed somewhere else — another
+    // browser tab on the same session, or a teardown. Extra tabs are disposable,
+    // so retire the tab instead of leaving a dead terminal sitting in the bar;
+    // without this it lingers until the page is reloaded. Base tabs stay put so
+    // the connection banner can still report the state.
+    if (state === "ended" && extraTerms.some((t) => t.id === key)) {
+      forgetTerminal(key);
     }
   };
 

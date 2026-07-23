@@ -10,6 +10,11 @@ export type TerminalConnState =
   | "connecting"
   | "open"
   | "reconnecting"
+  // The backend ended this terminal on purpose — the shell exited, or it was
+  // closed from elsewhere (another browser tab, a session teardown). Terminal.
+  | "ended"
+  // Gave up reconnecting after repeated failures. The shell may well still be
+  // alive on the server; only this client stopped trying.
   | "closed";
 
 // Reconnect backoff for unexpectedly dropped sockets. Starts fast (a blip is
@@ -122,17 +127,11 @@ export function Terminal({
       if (service) baseUrl += `&service=${encodeURIComponent(service)}`;
       if (termId) baseUrl += `&term=${encodeURIComponent(termId)}`;
     }
-    // The live socket. Reassigned on every reconnect; the xterm instance and its
-    // scrollback are deliberately kept across attempts so the user's output
-    // history survives a blip.
+    // The live socket. Reassigned on every reconnect; the xterm instance is kept
+    // across attempts, but its contents are not — see the reset in onopen.
     let ws: WebSocket | null = null;
     let attempts = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    // Absolute count of bytes already written to xterm. Sent as `from` on every
-    // connect so the server replays only what we missed: a fresh mount asks from
-    // 0 and gets the retained scrollback, while a reconnecting terminal (whose
-    // xterm still holds prior output) doesn't get it echoed back twice.
-    let bytesRendered = 0;
 
     // Fit to the container and tell the PTY the new size. The column count
     // depends on the measured character width, so this must run with the real
@@ -176,12 +175,17 @@ export function Terminal({
       const reconnecting = attempts > 0;
       onStatusRef.current?.(reconnecting ? "reconnecting" : "connecting");
 
-      const sock = new WebSocket(`${baseUrl}&from=${bytesRendered}`);
+      const sock = new WebSocket(baseUrl);
       sock.binaryType = "arraybuffer";
       ws = sock;
 
       sock.onopen = () => {
         if (disposed) return;
+        // The server replays its whole retained buffer on every attach, so wipe
+        // the screen and scrollback first and rebuild from that. The server's
+        // ring is the single source of truth for history; keeping our own copy
+        // and asking for a delta means two counters that can drift apart.
+        term.reset();
         onStatusRef.current?.("open");
         attempts = 0;
         // Re-fit on connect: the size measured at mount may predate the font
@@ -190,24 +194,19 @@ export function Terminal({
       };
 
       sock.onmessage = (e) => {
-        if (e.data instanceof ArrayBuffer) {
-          bytesRendered += e.data.byteLength;
-          term.write(new Uint8Array(e.data));
-        } else {
-          const text = e.data as string;
-          bytesRendered += new Blob([text]).size;
-          term.write(text);
-        }
+        if (e.data instanceof ArrayBuffer) term.write(new Uint8Array(e.data));
+        else term.write(e.data as string);
       };
 
       sock.onclose = (e) => {
         if (disposed || ws !== sock) return;
         ws = null;
-        // A clean close is the backend ending things on purpose — the shell
-        // exited, the container went away, or auth was rejected. Reconnecting
-        // would just respawn a shell the user closed, so don't.
-        if (e.wasClean) {
-          onStatusRef.current?.("closed");
+        // 1000 means the backend ended this terminal on purpose — the shell
+        // exited, it was closed from another tab, or there was nothing to attach
+        // to. Anything else (1006 abnormal, 1011 attach failure, a reaped
+        // heartbeat) is a failure the shell probably outlived, so retry.
+        if (e.code === 1000) {
+          onStatusRef.current?.("ended");
           return;
         }
         scheduleReconnect();

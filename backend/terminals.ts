@@ -22,8 +22,14 @@ const WS_OPEN = 1
 // terminals stay cheap.
 const RING_BYTES = 256 * 1024
 
-// Guards against a client minting unbounded termIds to spawn execs.
+// Guards against a client minting unbounded termIds to spawn execs. Two limits,
+// because closing a terminal does not kill its container-side process: the map
+// only tracks terminals we can still reach, so counting it alone would let a
+// client churn open/close forever and spawn unbounded *real* shells. The spawn
+// counter is the honest bound; it resets only when the containers are actually
+// destroyed (see killSessionTerminals).
 const MAX_TERMINALS_PER_SESSION = 20
+const MAX_SPAWNS_PER_SESSION = 60
 
 export interface LiveTerminal {
   sessionId: string
@@ -31,19 +37,46 @@ export interface LiveTerminal {
   service: string
   execId: string
   socket: Duplex
-  // Ring of recent output. `baseOffset` is the absolute byte offset of chunks[0];
-  // `totalBytes` is the absolute offset just past the newest byte.
+  // Ring of recent output, replayed in full to every client that attaches. The
+  // server is the sole owner of terminal history — clients keep no offset and
+  // reset their xterm before a replay, so there is no shared counter to desync.
   chunks: Buffer[]
   bufferedBytes: number
-  baseOffset: number
-  totalBytes: number
   clients: Set<WSContext>
   ended: boolean
 }
 
 const terminals = new Map<string, LiveTerminal>()
 
+// Execs ever started per session, including ones whose terminal has since been
+// closed (their shell is still running in the container).
+const spawnsBySession = new Map<string, number>()
+
 const keyOf = (sessionId: string, termId: string): string => `${sessionId}:${termId}`
+
+// --- change notifications ---
+//
+// Fired whenever a session's set of live terminals changes, so other browser
+// tabs on the same session can reconcile their tab bar. Carries only the
+// sessionId: resolving the owner needs sessions.ts, and importing it here would
+// close an import cycle (sessions.ts already imports this module).
+type TerminalEventListener = (sessionId: string) => void
+const terminalListeners = new Set<TerminalEventListener>()
+
+export function subscribeTerminalEvents(fn: TerminalEventListener): () => void {
+  terminalListeners.add(fn)
+  return () => terminalListeners.delete(fn)
+}
+
+function emitTerminalChange(sessionId: string): void {
+  for (const fn of terminalListeners) {
+    try {
+      fn(sessionId)
+    } catch (err) {
+      log.error({ err, sessionId }, "terminal event listener threw")
+    }
+  }
+}
 
 export function countTerminals(sessionId: string): number {
   let n = 0
@@ -86,6 +119,11 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
   if (countTerminals(opts.sessionId) >= MAX_TERMINALS_PER_SESSION) {
     throw new Error(`terminal limit reached for session ${opts.sessionId}`)
   }
+  const spawns = spawnsBySession.get(opts.sessionId) ?? 0
+  if (spawns >= MAX_SPAWNS_PER_SESSION) {
+    throw new Error(`terminal spawn limit reached for session ${opts.sessionId}`)
+  }
+  spawnsBySession.set(opts.sessionId, spawns + 1)
 
   const handle = await execSession(opts.containerId, opts.shell, opts.user, opts.workdir)
   const term: LiveTerminal = {
@@ -96,8 +134,6 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
     socket: handle.socket,
     chunks: [],
     bufferedBytes: 0,
-    baseOffset: 0,
-    totalBytes: 0,
     clients: new Set(),
     ended: false,
   }
@@ -106,6 +142,9 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
   handle.socket.on("data", (chunk: Buffer) => append(term, chunk))
   handle.socket.on("end", () => finish(term, "stream ended"))
   handle.socket.on("error", (err: Error) => {
+    // Errors after teardown are expected — finish() destroys the socket — and
+    // must not be logged as failures, but the listener has to stay registered.
+    if (term.ended) return
     log.error({ err, sessionId: term.sessionId, termId: term.termId }, "terminal stream error")
     finish(term, "stream error")
   })
@@ -114,6 +153,7 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
     { sessionId: opts.sessionId, termId: opts.termId, service: opts.service },
     "terminal created",
   )
+  emitTerminalChange(opts.sessionId)
   return term
 }
 
@@ -126,12 +166,25 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
 function append(term: LiveTerminal, chunk: Buffer): void {
   term.chunks.push(chunk)
   term.bufferedBytes += chunk.length
-  term.totalBytes += chunk.length
 
+  let trimmed = false
   while (term.bufferedBytes > RING_BYTES && term.chunks.length > 1) {
     const dropped = term.chunks.shift()!
     term.bufferedBytes -= dropped.length
-    term.baseOffset += dropped.length
+    trimmed = true
+  }
+
+  // Having dropped from the front, resume at a line boundary. The ring is replayed
+  // into a freshly reset xterm, so a buffer starting mid-escape-sequence renders
+  // as garbage on the first line. An ANSI sequence never spans a newline, so the
+  // byte after one is always a safe place to start.
+  if (trimmed && term.chunks.length > 0) {
+    const first = term.chunks[0]!
+    const nl = first.indexOf(0x0a)
+    if (nl >= 0 && nl < first.length - 1) {
+      term.chunks[0] = first.subarray(nl + 1)
+      term.bufferedBytes -= nl + 1
+    }
   }
 
   for (const ws of term.clients) {
@@ -144,8 +197,29 @@ function append(term: LiveTerminal, chunk: Buffer): void {
 function finish(term: LiveTerminal, reason: string): void {
   if (term.ended) return
   term.ended = true
-  terminals.delete(keyOf(term.sessionId, term.termId))
+  // Delete by identity, not just by key. Two clients attaching at the same instant
+  // can both miss the lookup in getOrCreateTerminal and both exec a shell; the
+  // loser is orphaned under a key the winner now owns. Without this check the
+  // orphan's eventual `end` would evict the *live* terminal from the registry,
+  // hiding it from listTerminals and killSessionTerminals while it kept running.
+  const key = keyOf(term.sessionId, term.termId)
+  if (terminals.get(key) === term) terminals.delete(key)
   log.info({ sessionId: term.sessionId, termId: term.termId, reason }, "terminal ended")
+
+  // Let go of the stream. Ending it does not kill the container-side process, so
+  // without this the shell keeps writing into a ring nobody will ever read and
+  // the wrapper Duplex, its demux transform, and the hijacked dockerd connection
+  // all stay alive for the rest of the session.
+  //
+  // Drop only the handlers we installed: the `error` listener stays, because a
+  // stream that errors during teardown with no listener takes the process down
+  // with an unhandled 'error' event. It no-ops once `ended` is set.
+  term.socket.removeAllListeners("data")
+  term.socket.removeAllListeners("end")
+  term.socket.destroy()
+  term.chunks = []
+  term.bufferedBytes = 0
+
   for (const ws of term.clients) {
     try {
       ws.close(1000, "terminal ended")
@@ -154,30 +228,29 @@ function finish(term: LiveTerminal, reason: string): void {
     }
   }
   term.clients.clear()
+  emitTerminalChange(term.sessionId)
 }
 
-// Attach a client, replaying everything it hasn't seen. `from` is the absolute
-// byte offset the client has already rendered; a fresh mount sends 0 and gets the
-// whole retained buffer (so a reload restores scrollback), while a reconnecting
-// xterm sends its running count and receives only what it missed — no duplicates.
-export function attachClient(term: LiveTerminal, ws: WSContext, from: number): void {
+// Attach a client and replay the whole retained ring. The client resets its xterm
+// on connect and rebuilds from this, so the server's ring is the only copy of
+// terminal history that matters.
+//
+// An earlier design had the client track a byte offset and the server send only
+// the delta. That made the two sides share a counter, and it desynced silently in
+// both directions: the server's counter restarts with a new exec (backend
+// restart) while the client's does not, and a client whose offset falls behind
+// the ring never receives the dropped span yet still counts only what arrived.
+// One is silent data loss, the other silent duplication. Replaying everything
+// keeps history in exactly one place.
+export function attachClient(term: LiveTerminal, ws: WSContext): void {
   term.clients.add(ws)
 
-  const start = Math.max(from, term.baseOffset)
-  if (start < term.totalBytes) {
-    let offset = term.baseOffset
-    for (const chunk of term.chunks) {
-      const chunkEnd = offset + chunk.length
-      if (chunkEnd > start) {
-        const slice = start > offset ? chunk.subarray(start - offset) : chunk
-        if (ws.readyState === WS_OPEN) ws.send(new Uint8Array(slice))
-      }
-      offset = chunkEnd
-    }
+  if (ws.readyState === WS_OPEN) {
+    for (const chunk of term.chunks) ws.send(new Uint8Array(chunk))
   }
 
   log.debug(
-    { sessionId: term.sessionId, termId: term.termId, from, clients: term.clients.size },
+    { sessionId: term.sessionId, termId: term.termId, clients: term.clients.size },
     "terminal client attached",
   )
 }
@@ -211,8 +284,12 @@ export function killTerminal(sessionId: string, termId: string): void {
   finish(term, "killed")
 }
 
+// Called only from paths that stop or destroy the containers (delete / reset /
+// idle-stop), which genuinely kills every exec'd process — so this is the one
+// point where the spawn counter can honestly go back to zero.
 export function killSessionTerminals(sessionId: string): void {
   for (const term of [...terminals.values()]) {
     if (term.sessionId === sessionId) killTerminal(sessionId, term.termId)
   }
+  spawnsBySession.delete(sessionId)
 }
