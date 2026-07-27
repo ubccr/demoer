@@ -9,122 +9,47 @@ An interactive, web-based platform for hosting terminal-driven tutorials. Demoer
 - Streams real terminal I/O between the container and the browser in real time
 - Supports any Docker image as the tutorial environment
 
-## Architecture
+## Design
+
+For the technical design — architecture, request flow, the session lifecycle,
+durable terminals, the reverse proxy, the data model, and the tutorial content
+format — see **[DESIGN.md](DESIGN.md)**.
+
+## Writing a tutorial
+
+A tutorial is a directory under `content/` (the slug is the directory name) with
+three parts:
 
 ```
-┌─────────────────────────────────────────┐
-│              Browser                    │
-│  ┌─────────────────┐  ┌──────────────┐ │
-│  │  Tutorial UI    │  │  xterm.js    │ │
-│  │  (React/Shadcn) │  │  Terminal    │ │
-│  └────────┬────────┘  └──────┬───────┘ │
-└───────────┼──────────────────┼─────────┘
-            │ HTTP/REST        │ WebSocket
-            │ (via Vite proxy) │ (direct in dev)
-┌───────────┼──────────────────┼─────────┐
-│           ▼                  ▼         │
-│  ┌─────────────────────────────────┐   │
-│  │  Node.js Backend (:3001)       │   │
-│  │  HTTP server + ws WebSocket    │   │
-│  └──────────────┬──────────────────┘   │
-│                 │ @docker/node-sdk     │
-│  ┌──────────────▼──────────────────┐   │
-│  │         Docker Engine           │   │
-│  │  ┌──────────┐  ┌──────────┐    │   │
-│  │  │Container │  │Container │... │   │
-│  │  └──────────┘  └──────────┘    │   │
-│  └─────────────────────────────────┘   │
-└─────────────────────────────────────────┘
+content/<slug>/
+├── config.yml                # title, description, difficulty, tags, primary service
+├── container/
+│   ├── docker-compose.yml    # the service(s) that run the environment
+│   └── Dockerfile            # optional, for a custom image
+└── tutorial/
+    ├── 1.md                  # numbered markdown pages, shown in order
+    └── 2.md
 ```
 
-## Tech Stack
+`config.yml` holds the metadata:
 
-| Concern | Choice |
-|---|---|
-| Frontend framework | React 19 + TanStack Router |
-| Component library | shadcn/ui (Base UI) + Tailwind CSS v4 |
-| Build tool | Vite |
-| In-browser terminal | xterm.js |
-| Backend runtime | Node.js (via tsx) |
-| HTTP server | Node.js `http` module |
-| WebSocket | ws |
-| Container sandboxing | Docker (via @docker/node-sdk) |
-| Database | SQLite (better-sqlite3 + Drizzle ORM) |
-| Authentication | better-auth (email/password + anonymous) |
-| Tutorial content | Markdown with YAML frontmatter |
-
-## Project Structure
-
-```
-demoer/
-├── frontend/                # React + Vite SPA
-│   └── src/
-│       ├── components/      # Terminal.tsx, TutorialCard.tsx
-│       │   └── ui/          # shadcn/ui components
-│       ├── routes/          # TanStack Router file-based routes
-│       │   ├── index.tsx    # Tutorial listing
-│       │   └── tutorials/
-│       │       └── $slug.tsx # Tutorial view + terminal
-│       └── lib/             # api.ts, utils.ts
-├── backend/                 # Node.js API server
-│   ├── index.ts             # HTTP + WebSocket server
-│   ├── docker.ts            # Container lifecycle
-│   ├── sessions.ts          # Pending session store
-│   ├── lib/
-│   │   └── db.ts            # SQLite + Drizzle setup
-│   └── db/
-│       ├── schema.ts        # Drizzle schema
-│       └── seed.ts          # Seed tutorials from content/
-└── content/                 # Tutorial files
-    └── hello-shell/
-        ├── index.md         # Tutorial content + frontmatter
-        └── Dockerfile       # Environment image (optional)
-```
-
-## Writing a Tutorial
-
-Create a new directory under `content/` with an `index.md`:
-
-```markdown
----
+```yaml
 title: My Tutorial
 description: A short description.
 difficulty: beginner        # beginner | intermediate | advanced
 tags: [shell, linux]
-dockerImage: alpine:latest  # or a custom built image name
-memoryMB: 128               # memory limit (default: 128)
-cpuQuota: 50000             # CPU quota (default: 50000)
-networkMode: none           # none | bridge (default: none)
-shell: /bin/sh              # shell to exec (default: /bin/sh)
----
-
-# My Tutorial
-
-Your markdown content here...
+primary: shell              # the default terminal service (optional)
 ```
 
-Each tutorial runs inside its own Docker container built from the specified `dockerImage`. The container gets 128 MB of memory, 50% CPU, and no network access by default.
+Each service in `container/docker-compose.yml` is a tutorial container. To expose a
+service in the browser, publish its port with `ports: ["127.0.0.1::<port>"]`; the
+backend maps it and reaches it through **host-based proxying** (HTTP and
+WebSocket). Service labels (`demoer.shell`, `demoer.user`, `demoer.workdir`,
+`demoer.exec`) control the terminal.
 
-## Exposing container ports
-
-When a tutorial's container publishes a port (e.g. `ports: ["0:80"]` in its `docker-compose.yml`), learners reach that service in the browser through **host-based proxying** — the only access mechanism (path-based proxying has been removed).
-
-The backend proxies requests (HTTP **and** WebSocket) to the container based on the request's `Host` header, using the form:
-
-```
-<service>-<port>-<shortId>.<PROXY_HOST_DOMAIN>
-```
-
-where `<service>` is the compose service name, `<port>` is the container port, and `<shortId>` identifies the session.
-
-Enable it with two env vars (see `backend/.env.example`):
-
-| Variable | Purpose |
-|---|---|
-| `PROXY_HOST_ENABLED` | Set to `true` to enable host-based proxying. |
-| `PROXY_HOST_DOMAIN` | Base domain for the subdomains (e.g. `example.com`). |
-
-In production this requires **wildcard DNS** (`*.<domain>`) and a **wildcard TLS certificate** pointing at the backend; see `nginx.conf.template` for a reference reverse-proxy setup.
+See [DESIGN.md](DESIGN.md#tutorial-content-format) for the full content format, and
+[the reverse proxy](DESIGN.md#reverse-proxy) for the subdomain scheme and the
+`PROXY_HOST_ENABLED` / `PROXY_HOST_DOMAIN` variables.
 
 ## Installation
 
@@ -167,7 +92,7 @@ Both packages:
 # 1. Review config — set the public URL to how users actually reach this host.
 sudo vim /etc/demoer/demoer.env      # FRONTEND_URL / BETTER_AUTH_URL, port, etc.
 
-# 2. Add tutorials (each is a directory with an index.md — see "Writing a Tutorial").
+# 2. Add tutorials (each is a directory with a config.yml — see "Writing a tutorial").
 sudo cp -r my-tutorials/* /var/lib/demoer/content/
 sudo chown -R demoer:demoer /var/lib/demoer/content
 
