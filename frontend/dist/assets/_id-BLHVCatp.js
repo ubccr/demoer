@@ -1,0 +1,1 @@
+import{ay as e}from"./index-CBni_fVs.js";const s=()=>e.jsx("div",{className:"flex h-full items-center justify-center",children:e.jsx("p",{className:"text-sm text-destructive",children:"Class not found"})});export{s as errorComponent};

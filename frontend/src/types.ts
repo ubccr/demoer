@@ -111,6 +111,34 @@ export interface StatusResponse {
   generatedAt: number
 }
 
+// --- Activity events (admin) ---
+export type ActivityEventType =
+  | "user.join"
+  | "tutorial.start"
+  | "tutorial.ready"
+  | "tutorial.resume"
+  | "tutorial.pause"
+  | "tutorial.stop"
+  | "tutorial.reset"
+  | "tutorial.delete"
+
+export interface ActivityEvent {
+  id: number
+  at: number
+  type: ActivityEventType
+  userId: string | null
+  userName: string | null
+  userRole: string | null
+  sessionId: string | null
+  slug: string | null
+  detail: string | null
+}
+
+export interface EventsResponse {
+  events: ActivityEvent[]
+  generatedAt: number
+}
+
 // --- Classes ---
 export interface ClassSummary {
   id: string

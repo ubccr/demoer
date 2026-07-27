@@ -60,6 +60,7 @@ import { createRateLimiter } from "./rate-limit.js";
 import { createWakeLatch } from "./sse.js";
 import { listTutorials, getTutorial, getSessionInfo } from "./tutorials.js";
 import { getStatus } from "./status.js";
+import { getRecentEvents } from "./events.js";
 import { auth, canTeach, isAdmin, isStudent } from "./auth.js";
 import type { AuthUser, AuthSession } from "./auth.js";
 import {
@@ -228,6 +229,18 @@ app.get("/api/status", async (c) => {
     } catch (err) {
         logger.error({ err }, "GET /api/status FAILED");
         return c.json({ error: "failed to load status" }, 500);
+    }
+});
+
+// --- Activity events route (in-memory user activity log — admins only) ---
+
+app.get("/api/events", async (c) => {
+    if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    try {
+        return c.json({ events: await getRecentEvents(), generatedAt: Date.now() });
+    } catch (err) {
+        logger.error({ err }, "GET /api/events FAILED");
+        return c.json({ error: "failed to load events" }, 500);
     }
 });
 

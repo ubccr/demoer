@@ -5,6 +5,7 @@ import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db/index.js";
 import { ac, roles } from "./permissions.js";
+import { recordEvent } from "./events.js";
 
 const PENDING_MESSAGE = "Your account is awaiting administrator approval.";
 
@@ -75,6 +76,11 @@ export const auth = betterAuth({
             });
           }
           return { data: sessionData };
+        },
+        // A new session row is created on every sign-in (and the auto sign-in
+        // after registration) — the closest thing to a "user joined" signal.
+        after: async (session) => {
+          recordEvent({ type: "user.join", userId: session.userId });
         },
       },
     },

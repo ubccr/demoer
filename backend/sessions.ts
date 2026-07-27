@@ -15,6 +15,7 @@ import {
 import { killSessionTerminals } from "./terminals.js"
 import { db, schema } from "./db/index.js"
 import { markTutorialEnded } from "./tracking.js"
+import { recordEvent } from "./events.js"
 import { sessionLog as log } from "./debug.js"
 import type { PendingSession, ExposedPort, SessionStatusValue } from "./types.js"
 
@@ -121,6 +122,7 @@ export async function createPendingSession(sessionId: string, session: PendingSe
     exposedPorts: session.exposedPorts,
     status: "creating",
   })
+  recordEvent({ type: "tutorial.start", userId: session.userId, sessionId, slug: session.slug })
   emitSessionChange(session.userId)
 }
 
@@ -145,6 +147,7 @@ export async function markSessionRunning(
     .update(liveSession)
     .set({ status: "running", exposedPorts, lastActiveAt: new Date(rt.lastActiveAt) })
     .where(eq(liveSession.id, sessionId))
+  recordEvent({ type: "tutorial.ready", userId: rt.userId, sessionId, slug: rt.slug })
   emitSessionChange(rt.userId)
 }
 
@@ -177,7 +180,10 @@ export async function acquireSession(sessionId: string): Promise<PendingSession 
 
   rt.refCount++
   rt.lastActiveAt = Date.now()
-  if (wasResumed) emitSessionChange(rt.userId)
+  if (wasResumed) {
+    recordEvent({ type: "tutorial.resume", userId: rt.userId, sessionId, slug: rt.slug })
+    emitSessionChange(rt.userId)
+  }
   return rt
 }
 
@@ -228,6 +234,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
   sessions.delete(sessionId)
   await db.delete(liveSession).where(eq(liveSession.id, sessionId))
+  recordEvent({ type: "tutorial.delete", userId, sessionId, slug })
   emitSessionChange(userId)
 }
 
@@ -252,6 +259,7 @@ export async function resetSession(sessionId: string): Promise<boolean> {
     .update(liveSession)
     .set({ status: "running", exposedPorts: rt.exposedPorts, lastActiveAt: new Date(rt.lastActiveAt) })
     .where(eq(liveSession.id, sessionId))
+  recordEvent({ type: "tutorial.reset", userId: rt.userId, sessionId, slug: rt.slug })
   emitSessionChange(rt.userId)
   return true
 }
@@ -267,6 +275,7 @@ async function suspend(sessionId: string, rt: Runtime): Promise<void> {
   await pauseSessionContainers(sessionId)
   rt.status = "suspended"
   await persistStatus(sessionId, "suspended")
+  recordEvent({ type: "tutorial.pause", userId: rt.userId, sessionId, slug: rt.slug, detail: "idle timeout" })
   emitSessionChange(rt.userId)
 }
 
@@ -277,6 +286,7 @@ async function forceStop(sessionId: string, rt: Runtime): Promise<void> {
   await stopSessionContainers(sessionId)
   rt.status = "stopped"
   await persistStatus(sessionId, "stopped")
+  recordEvent({ type: "tutorial.stop", userId: rt.userId, sessionId, slug: rt.slug, detail: "idle timeout" })
   emitSessionChange(rt.userId)
 }
 

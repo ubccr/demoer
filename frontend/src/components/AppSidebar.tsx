@@ -56,6 +56,7 @@ import {
   ExternalLinkIcon,
   HomeIcon,
   ActivityIcon,
+  ListIcon,
   BookOpenIcon,
   GraduationCapIcon,
   LogOutIcon,
@@ -399,6 +400,16 @@ export function AppSidebar() {
                   >
                     <ActivityIcon className="size-4" />
                     <span>Status</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={currentPath === "/events"}
+                    tooltip="Events"
+                    render={<Link to="/events" />}
+                  >
+                    <ListIcon className="size-4" />
+                    <span>Events</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 <SidebarMenuItem>
