@@ -126,6 +126,119 @@ Enable it with two env vars (see `backend/.env.example`):
 
 In production this requires **wildcard DNS** (`*.<domain>`) and a **wildcard TLS certificate** pointing at the backend; see `nginx.conf.template` for a reference reverse-proxy setup.
 
+## Installation
+
+Demoer ships as a self-contained binary — a Node.js [Single Executable
+Application](https://nodejs.org/api/single-executable-applications.html) with the
+runtime, backend, frontend, and database driver all embedded. There is **no
+Node.js or npm to install** on the target host. Packages are published for Debian
+(`.deb`), RHEL (`.rpm`), and as a Docker image.
+
+> **Prerequisite:** Demoer launches tutorial environments as Docker containers, so
+> the host must have a running [Docker](https://docs.docker.com/engine/install/)
+> daemon. Downloads for `linux/amd64` and `linux/arm64` are on the
+> [Releases](https://github.com/ubccr/demoer/releases) page.
+
+### Debian / Ubuntu (`.deb`)
+
+```sh
+sudo apt install ./demoer_<version>_linux_amd64.deb
+```
+
+### RHEL / Fedora / Rocky (`.rpm`)
+
+```sh
+sudo dnf install ./demoer_<version>_linux_amd64.rpm
+```
+
+Both packages:
+
+- install the binary to `/usr/bin/demoer` and a `systemd` unit `demoer.service`;
+- create a system user `demoer` and add it to the `docker` group (so it can reach
+  the Docker socket);
+- create `/var/lib/demoer` for the SQLite database and tutorial content;
+- write config to `/etc/demoer/demoer.env` and **generate a random
+  `BETTER_AUTH_SECRET`** on first install;
+- enable (but do not start) the service.
+
+**Configure**, then **add tutorial content**, then **start**:
+
+```sh
+# 1. Review config — set the public URL to how users actually reach this host.
+sudo vim /etc/demoer/demoer.env      # FRONTEND_URL / BETTER_AUTH_URL, port, etc.
+
+# 2. Add tutorials (each is a directory with an index.md — see "Writing a Tutorial").
+sudo cp -r my-tutorials/* /var/lib/demoer/content/
+sudo chown -R demoer:demoer /var/lib/demoer/content
+
+# 3. Start it.
+sudo systemctl start demoer
+sudo systemctl status demoer
+journalctl -u demoer -f                 # follow logs
+```
+
+Pending database migrations run automatically on every start (via
+`ExecStartPre=/usr/bin/demoer migrate`), so upgrades are just:
+
+```sh
+sudo apt install ./demoer_<newer>_linux_amd64.deb   # or dnf; config is preserved
+sudo systemctl restart demoer
+```
+
+The **first account you register becomes the admin.**
+
+### Docker
+
+The image bundles the binary, frontend, and migrations. Because demoer drives the
+Docker daemon to launch tutorial containers, mount the host's Docker socket
+(Docker-out-of-Docker) and persist `/var/lib/demoer`:
+
+```sh
+docker run -d --name demoer \
+  -p 3001:3001 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v demoer-data:/var/lib/demoer \
+  -v /path/to/tutorials:/var/lib/demoer/content \
+  -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
+  -e FRONTEND_URL=http://localhost:3001 \
+  -e BETTER_AUTH_URL=http://localhost:3001 \
+  ghcr.io/ubccr/demoer:latest
+```
+
+The entrypoint applies migrations before starting the server. Configuration is via
+the same environment variables documented in
+[`packaging/demoer.env.example`](packaging/demoer.env.example).
+
+### Uninstall
+
+```sh
+sudo apt remove demoer      # or: sudo dnf remove demoer
+```
+
+The `demoer` user and `/var/lib/demoer` (database + content) are **left in place**
+so an accidental removal doesn't destroy data; remove them manually to fully purge.
+
+### Building the packages (maintainers)
+
+Releases are produced with [GoReleaser](https://goreleaser.com). The backend is
+bundled and injected into per-arch SEAs by `scripts/build-sea.sh` (run
+automatically from the GoReleaser `before` hook), then packaged into the
+deb/rpm/image for `linux/amd64` and `linux/arm64`.
+
+```sh
+goreleaser release --clean            # tagged release (needs a git tag)
+goreleaser release --snapshot --clean # local dry run, no publish
+```
+
+**Cross-compilation:** a Linux SEA is a `node` binary with a data blob injected by
+`postject` (pure ELF manipulation — no execution), and the blob's only
+arch-specific part is the embedded better-sqlite3 addon. `build-sea.sh` fetches
+each target arch's `node` (matching version) and addon (matching ABI), so the deb
+and rpm build for both arches on any Linux host. The Docker image's `RUN` steps do
+execute in the target userland, so building the **non-native container image**
+needs QEMU/binfmt (`docker run --privileged --rm tonistiigi/binfmt --install all`,
+or `docker/setup-qemu-action` in CI); the deb/rpm/binary artifacts do not.
+
 ## Development Setup
 
 ### Prerequisites
@@ -162,6 +275,22 @@ npm run dev
 ```
 
 This starts the Vite dev server on `http://localhost:3000` (proxying API requests to the backend) and the Node.js backend on `http://localhost:3001`.
+
+### Running from source (production mode)
+
+In development the Vite dev server serves the frontend. To instead run the backend
+the way it runs in production — serving the compiled SPA itself from
+`frontend/dist` — **build the frontend first**. `frontend/dist` is a build artifact
+and is not tracked in git, so a fresh checkout has no `dist/` until you build it;
+without it the backend logs `Frontend dist not found` and serves API/WS only.
+
+```sh
+pnpm --dir frontend build          # produces frontend/dist, which the backend serves
+```
+
+Then start the backend as usual (it resolves `frontend/dist` relative to itself, or
+set `FRONTEND_DIST=/path/to/dist` to point elsewhere). The packaged builds do this
+automatically — `scripts/build-sea.sh` builds the frontend before packaging.
 
 ### Adding shadcn components
 

@@ -3,6 +3,8 @@ import type { Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { serve } from "@hono/node-server";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { db } from "./db/index.js";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -94,15 +96,11 @@ import {
     PROXY_HOST_DOMAIN,
 } from "./proxy.js";
 
-// Rehydrate durable sessions from the DB and reconcile against Docker (rebuild
-// in-memory runtimes, keep paused/stopped containers, reap true orphans).
-await rehydrateSessions().catch((err) =>
-    logger.error({ err }, "session rehydrate failed"),
-);
-// Close tutorial-history rows whose live session didn't survive the restart.
-await closeStaleOpenTutorialSessions().catch((err) =>
-    logger.error({ err }, "startup tutorial reconcile failed"),
-);
+// Boot-time reconciliation (session rehydrate + tutorial-history cleanup) and
+// server startup live in main() at the bottom of this file. They used to run as
+// top-level awaits here, but the packaged single executable bundles this module
+// as CommonJS, where top-level await is illegal — so the boot sequence is an
+// async main() instead.
 
 const CLASS_SWEEP_INTERVAL_MS = 30_000;
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
@@ -1179,117 +1177,160 @@ if (existsSync(FRONTEND_DIST)) {
 
 // --- Server startup ---
 
-const server = serve({ fetch: app.fetch, port }, (info) => {
-    logger.info({ port: info.port }, "Backend running");
-});
+// Bind the port and wire up the background sweeps, WS heartbeat, upgrade handler
+// and graceful shutdown. Invoked from main() once boot reconciliation is done.
+function startServer() {
+    const server = serve({ fetch: app.fetch, port }, (info) => {
+        logger.info({ port: info.port }, "Backend running");
+    });
 
-// Background sweep: auto-end expired classes (also runs once on boot).
-await sweepExpiredClasses();
-const classSweepTimer = setInterval(
-    sweepExpiredClasses,
-    CLASS_SWEEP_INTERVAL_MS,
-);
-
-// Background sweep: pause idle sessions, then stop long-idle suspended ones.
-const idleSweepTimer = setInterval(() => {
-    idleSweep().catch((err) => logger.error({ err }, "idle sweep failed"));
-}, IDLE_SWEEP_INTERVAL_MS);
-
-// WebSocket heartbeat. Now that execs outlive their socket, a dead-but-undetected
-// client would otherwise hold the session's refCount above zero forever and the
-// idle sweep would never pause it (sessions.ts skips refCount > 0). TCP alone can
-// take hours to notice a vanished peer, so ping and reap unanswered sockets.
-const WS_HEARTBEAT_MS = 30_000;
-const alive = new WeakSet<import("ws").WebSocket>();
-wss.on("connection", (socket) => {
-    alive.add(socket);
-    socket.on("pong", () => alive.add(socket));
-});
-const wsHeartbeatTimer = setInterval(() => {
-    for (const socket of wss.clients) {
-        if (!alive.has(socket)) {
-            wsLog.debug("terminating unresponsive websocket");
-            socket.terminate();
-            continue;
-        }
-        alive.delete(socket);
-        socket.ping();
-    }
-}, WS_HEARTBEAT_MS);
-
-// Unified upgrade handler: proxy WS first, then hono-ws for terminal routes
-server.on("upgrade", async (request, socket, head) => {
-    // 1. Host-based proxy WebSocket connections
-    if (PROXY_HOST_ENABLED) {
-        const handled = await handleHostProxyUpgrade(request, socket, head);
-        if (handled) return;
-    }
-
-    // 2. Hono-ws upgrade (replicates injectWebSocket logic)
-    const url = new URL(request.url ?? "/", "http://localhost");
-    const headers = new Headers();
-    for (const key in request.headers) {
-        const value = request.headers[key];
-        if (!value) continue;
-        headers.append(key, Array.isArray(value) ? value[0] : value);
-    }
-
-    const env: Record<string | symbol, unknown> = {
-        incoming: request,
-        outgoing: undefined,
-    };
-    const response = await app.request(url, { headers }, env);
-
-    // Check if upgradeWebSocket() claimed this connection via its symbol
-    const connectionSymbol = Object.getOwnPropertySymbols(env).find(
-        (s) => s.description === "CONNECTION_SYMBOL_KEY",
+    // Background sweep: auto-end expired classes (also runs once on boot).
+    void sweepExpiredClasses().catch((err) =>
+        logger.error({ err }, "initial class sweep failed"),
     );
-    const hasConnection = connectionSymbol && env[connectionSymbol];
+    const classSweepTimer = setInterval(
+        sweepExpiredClasses,
+        CLASS_SWEEP_INTERVAL_MS,
+    );
 
-    if (!hasConnection) {
-        socket.end(
-            `HTTP/1.1 ${response.status} ${STATUS_CODES[response.status] ?? ""}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+    // Background sweep: pause idle sessions, then stop long-idle suspended ones.
+    const idleSweepTimer = setInterval(() => {
+        idleSweep().catch((err) => logger.error({ err }, "idle sweep failed"));
+    }, IDLE_SWEEP_INTERVAL_MS);
+
+    // WebSocket heartbeat. Now that execs outlive their socket, a dead-but-undetected
+    // client would otherwise hold the session's refCount above zero forever and the
+    // idle sweep would never pause it (sessions.ts skips refCount > 0). TCP alone can
+    // take hours to notice a vanished peer, so ping and reap unanswered sockets.
+    const WS_HEARTBEAT_MS = 30_000;
+    const alive = new WeakSet<import("ws").WebSocket>();
+    wss.on("connection", (socket) => {
+        alive.add(socket);
+        socket.on("pong", () => alive.add(socket));
+    });
+    const wsHeartbeatTimer = setInterval(() => {
+        for (const socket of wss.clients) {
+            if (!alive.has(socket)) {
+                wsLog.debug("terminating unresponsive websocket");
+                socket.terminate();
+                continue;
+            }
+            alive.delete(socket);
+            socket.ping();
+        }
+    }, WS_HEARTBEAT_MS);
+
+    // Unified upgrade handler: proxy WS first, then hono-ws for terminal routes
+    server.on("upgrade", async (request, socket, head) => {
+        // 1. Host-based proxy WebSocket connections
+        if (PROXY_HOST_ENABLED) {
+            const handled = await handleHostProxyUpgrade(request, socket, head);
+            if (handled) return;
+        }
+
+        // 2. Hono-ws upgrade (replicates injectWebSocket logic)
+        const url = new URL(request.url ?? "/", "http://localhost");
+        const headers = new Headers();
+        for (const key in request.headers) {
+            const value = request.headers[key];
+            if (!value) continue;
+            headers.append(key, Array.isArray(value) ? value[0] : value);
+        }
+
+        const env: Record<string | symbol, unknown> = {
+            incoming: request,
+            outgoing: undefined,
+        };
+        const response = await app.request(url, { headers }, env);
+
+        // Check if upgradeWebSocket() claimed this connection via its symbol
+        const connectionSymbol = Object.getOwnPropertySymbols(env).find(
+            (s) => s.description === "CONNECTION_SYMBOL_KEY",
         );
+        const hasConnection = connectionSymbol && env[connectionSymbol];
+
+        if (!hasConnection) {
+            socket.end(
+                `HTTP/1.1 ${response.status} ${STATUS_CODES[response.status] ?? ""}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+            );
+            return;
+        }
+
+        wss.handleUpgrade(request, socket, head, (ws) => {
+            wss.emit("connection", ws, request);
+        });
+    });
+
+    // Graceful shutdown so tsx watch doesn't have to force-kill.
+    let shuttingDown = false;
+    function shutdown() {
+        if (shuttingDown) return; // ignore a second signal while already winding down
+        shuttingDown = true;
+        logger.info("Shutting down...");
+        clearInterval(classSweepTimer);
+        clearInterval(idleSweepTimer);
+        clearInterval(wsHeartbeatTimer);
+
+        // Terminate live terminal sockets. wss.close() only stops accepting NEW
+        // connections; existing ones would otherwise keep the process (and the HTTP
+        // server below) alive indefinitely.
+        for (const client of wss.clients) client.terminate();
+        wss.close();
+
+        // server.close() waits for in-flight connections to drain, but the SSE stream
+        // (/api/sessions/events) and HTTP keep-alive sockets never close on their own,
+        // so force them shut after asking nicely.
+        server.close(() => {
+            logger.info("Shutdown complete");
+            process.exit(0);
+        });
+        // closeAllConnections exists on http.Server at runtime; ServerType is a
+        // http/http2 union so TS can't see it on every member.
+        (server as { closeAllConnections?: () => void }).closeAllConnections?.();
+
+        // Hard cap: if some handle still won't release, don't hang forever.
+        setTimeout(() => {
+            logger.warn("Forcing shutdown after timeout");
+            process.exit(1);
+        }, 5000).unref();
+    }
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+}
+
+// Apply pending migrations from MIGRATIONS_DIR (the drizzle migrations folder,
+// shipped alongside the binary in packaged installs). Exposed as `demoer migrate`
+// and run by systemd ExecStartPre / the Docker entrypoint before the server boots.
+function runMigrations(): void {
+    const migrationsFolder = process.env.MIGRATIONS_DIR || "./db/migrations";
+    migrate(db, { migrationsFolder });
+    logger.info({ migrationsFolder }, "migrations applied");
+}
+
+// Boot sequence. Split out of module top-level because the packaged single
+// executable bundles this file as CommonJS, where top-level await is illegal.
+async function main(): Promise<void> {
+    // `demoer migrate`: apply migrations and exit without starting the server.
+    if (process.argv[2] === "migrate") {
+        runMigrations();
         return;
     }
 
-    wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request);
-    });
-});
+    // Rehydrate durable sessions from the DB and reconcile against Docker (rebuild
+    // in-memory runtimes, keep paused/stopped containers, reap true orphans) before
+    // serving, so the first requests don't race an unpopulated session map.
+    await rehydrateSessions().catch((err) =>
+        logger.error({ err }, "session rehydrate failed"),
+    );
+    // Close tutorial-history rows whose live session didn't survive the restart.
+    await closeStaleOpenTutorialSessions().catch((err) =>
+        logger.error({ err }, "startup tutorial reconcile failed"),
+    );
 
-// Graceful shutdown so tsx watch doesn't have to force-kill.
-let shuttingDown = false;
-function shutdown() {
-    if (shuttingDown) return; // ignore a second signal while already winding down
-    shuttingDown = true;
-    logger.info("Shutting down...");
-    clearInterval(classSweepTimer);
-    clearInterval(idleSweepTimer);
-    clearInterval(wsHeartbeatTimer);
-
-    // Terminate live terminal sockets. wss.close() only stops accepting NEW
-    // connections; existing ones would otherwise keep the process (and the HTTP
-    // server below) alive indefinitely.
-    for (const client of wss.clients) client.terminate();
-    wss.close();
-
-    // server.close() waits for in-flight connections to drain, but the SSE stream
-    // (/api/sessions/events) and HTTP keep-alive sockets never close on their own,
-    // so force them shut after asking nicely.
-    server.close(() => {
-        logger.info("Shutdown complete");
-        process.exit(0);
-    });
-    // closeAllConnections exists on http.Server at runtime; ServerType is a
-    // http/http2 union so TS can't see it on every member.
-    (server as { closeAllConnections?: () => void }).closeAllConnections?.();
-
-    // Hard cap: if some handle still won't release, don't hang forever.
-    setTimeout(() => {
-        logger.warn("Forcing shutdown after timeout");
-        process.exit(1);
-    }, 5000).unref();
+    startServer();
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+
+main().catch((err) => {
+    logger.error({ err }, "fatal startup error");
+    process.exit(1);
+});
