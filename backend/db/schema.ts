@@ -77,6 +77,10 @@ export const classroom = sqliteTable("class", {
   inviteCode: text("invite_code").notNull().unique(),
   tutorialSlugs: text("tutorial_slugs", { mode: "json" }).notNull().$type<string[]>(),
   status: text("status").notNull().default("active"), // active | ended
+  // Whether the invite code still admits *new* students. Teachers flip this to
+  // close the roster once everyone is in; already-enrolled students keep working
+  // (see joinClass). Independent of `status` — a closed class is still running.
+  joinOpen: integer("join_open", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
   endedAt: integer("ended_at", { mode: "timestamp" }),

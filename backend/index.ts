@@ -74,6 +74,7 @@ import {
     endClass,
     extendClass,
     deleteClass,
+    setClassJoinOpen,
     getActiveEnrollmentForUser,
     findExpiredActiveClasses,
     teacherOwnsClass,
@@ -206,6 +207,44 @@ app.use("/api/*", async (c, next) => {
 });
 
 // --- better-auth ---
+
+// Credential endpoints are the brute-force targets: sign-in guesses passwords,
+// sign-up enumerates existing accounts, and sign-in/anonymous mints user rows
+// for free. better-auth ships its own limiter, but it is unusable here on two
+// counts: it enables itself only when NODE_ENV=production, which nothing in this
+// project sets, and it resolves the caller from forwarded headers alone — with
+// no reverse proxy in front there is no such header, so every caller collapses
+// into one shared bucket and ordinary logins start failing. Limit these paths
+// here instead, keyed by the same clientKey() as the rest of the API.
+//
+// Each prefix gets its own bucket so a burst of sign-ups cannot lock out
+// sign-in. Sub-paths are included: "/sign-in" covers /sign-in/email and
+// /sign-in/anonymous.
+const AUTH_RATE_LIMITED_PATHS = [
+    "/api/auth/sign-in",
+    "/api/auth/sign-up",
+    "/api/auth/change-password",
+    "/api/auth/change-email",
+    "/api/auth/forget-password",
+    "/api/auth/reset-password",
+];
+const authRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
+
+app.use("/api/auth/*", async (c, next) => {
+    const path = c.req.path;
+    const bucket = AUTH_RATE_LIMITED_PATHS.find(
+        (p) => path === p || path.startsWith(`${p}/`),
+    );
+    if (!bucket) return next();
+    if (!authRateLimiter(`${clientKey(c)}|${bucket}`)) {
+        logger.warn({ path, method: c.req.method }, "auth rate limit hit");
+        // `message` (not `error`) matches better-auth's own error shape, so the
+        // auth client surfaces this the same way it does a rejected password.
+        return c.json({ message: "Too many attempts — try again shortly" }, 429);
+    }
+    await next();
+});
+
 // Mount the auth handler (sign-up/in/out, session, anonymous, ...).
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
@@ -457,6 +496,21 @@ app.post("/api/classes/:id/extend", async (c) => {
         clamped: result.clamped,
         maxDurationMinutes: result.maxDurationMinutes,
     });
+});
+
+// Teacher: open or close a class to new students. Admins may set any class.
+// Students already enrolled are unaffected; this only gates the invite code.
+app.post("/api/classes/:id/join-open", async (c) => {
+    const user = c.get("user");
+    if (!canTeach(user)) return c.json({ error: "forbidden" }, 403);
+    const cls = await getOwnedClass(c.req.param("id"), user!.id, isAdmin(user));
+    if (!cls) return c.json({ error: "not found" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { open?: unknown };
+    if (typeof body.open !== "boolean") {
+        return c.json({ error: "open must be a boolean" }, 400);
+    }
+    await setClassJoinOpen(cls.id, body.open);
+    return c.json({ ok: true, joinOpen: body.open });
 });
 
 // Teacher: permanently delete a class. Admins may delete any class.

@@ -150,8 +150,15 @@ export async function getClassDetail(classId: string, teacherId: string, anyOwne
   }
 }
 
+// Open or close a class to new students. Does not touch anyone already
+// enrolled — see joinClass for where the flag is enforced.
+export async function setClassJoinOpen(classId: string, joinOpen: boolean): Promise<void> {
+  await db.update(classroom).set({ joinOpen }).where(eq(classroom.id, classId))
+  log.info({ classId, joinOpen }, "class join toggled")
+}
+
 export interface JoinResult {
-  status: 200 | 400 | 404 | 410 | 500
+  status: 200 | 400 | 403 | 404 | 410 | 500
   body: Record<string, unknown>
   setCookie?: string
 }
@@ -181,6 +188,13 @@ export async function joinClass(code: string, headers: Headers): Promise<JoinRes
     if (enr) {
       return { status: 200, body: { classId: cls.id, className: cls.name, displayName: enr.displayName, resumed: true } }
     }
+  }
+
+  // Closed to new students. Checked *after* the resume branch above so that
+  // closing the roster never locks out someone who is already in the class —
+  // a student who reloads the page still gets their identity back.
+  if (!cls.joinOpen) {
+    return { status: 403, body: { error: "This class is not accepting new students" } }
   }
 
   // Mint a fresh anonymous student.

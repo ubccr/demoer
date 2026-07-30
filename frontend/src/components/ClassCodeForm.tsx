@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { apiFetch } from "@/lib/api"
+import { ApiError, apiFetch } from "@/lib/api"
 import { authClient } from "@/lib/auth"
 import type { JoinResponse } from "@/types"
 import { Label } from "@/components/ui/label"
@@ -47,7 +47,15 @@ export function ClassCodeForm({
       toast.success(res.resumed ? `Welcome back, ${res.displayName}` : `Joined ${res.className} as ${res.displayName}`)
       navigate({ to: "/tutorials" })
     } catch (err) {
-      const msg = err instanceof Error && /4\d\d/.test(err.message) ? "Invalid or expired invite code" : "Could not join class"
+      // A closed roster, an ended class and a rate limit each have their own
+      // message worth showing — falling back to "invalid code" would send a
+      // student hunting for a typo that isn't there.
+      let msg = "Could not join class"
+      if (err instanceof ApiError) {
+        if (err.status === 404) msg = "Invalid or expired invite code"
+        else if (err.serverMessage) msg = err.serverMessage
+        else if (err.status >= 400 && err.status < 500) msg = "Invalid or expired invite code"
+      }
       toast.error(msg)
     } finally {
       setBusy(false)

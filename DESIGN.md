@@ -344,6 +344,12 @@ An admin or a teacher creates a class. A student joins a class with an invite co
 The student receives a temporary display name for the class. The name is valid for
 the life of the class.
 
+A teacher opens or closes a class to new students. This is the `join_open` column.
+A closed class refuses each new invite-code entry. A student who is already
+enrolled keeps access, because the backend tests the enrollment before it tests
+this flag. So a page reload continues to work. A closed class stays in operation:
+the flag is separate from the class status.
+
 A class has an expiry time. The backend runs a class sweep every 30 seconds. The
 sweep ends each class that is past its expiry. The end of a class deletes the
 student sessions and the containers.
@@ -454,6 +460,40 @@ Requests that change state must come from `FRONTEND_URL` when they carry an
 `Origin` header. A request with no `Origin` header is permitted, because browsers
 always send that header on a cross-origin write. This keeps non-browser clients,
 such as the CLI, in operation.
+
+### Rate limits
+
+The limits are per process and in memory. They are not a substitute for an edge
+limit in a deployment that runs more than one instance. Each limit uses the client
+address that `TRUSTED_PROXY_HOPS` selects from `X-Forwarded-For`.
+
+| Path | Limit | Keyed on | Purpose |
+|---|---|---|---|
+| `POST /api/classes/join` | 15 each minute | Client address | Stops invite-code guessing. |
+| `/api/auth/sign-in…` | 10 each minute | Client address | Stops password guessing. Also limits anonymous account creation. |
+| `/api/auth/sign-up…` | 10 each minute | Client address | Stops account-creation floods. |
+| `/api/auth/change-password…`, `/api/auth/change-email…` | 10 each minute | Client address | Stops credential-change abuse. |
+| `/api/auth/forget-password…`, `/api/auth/reset-password…` | 10 each minute | Client address | Stops reset abuse. |
+| `POST /api/sessions` | 10 each minute | Account | A launch starts containers, which is expensive. |
+
+Each path prefix has its own counter. So a flood of sign-up requests does not
+prevent a sign-in.
+
+better-auth supplies a rate limiter. Demoer does not use it, for two reasons. It
+starts only when `NODE_ENV` is `production`, and demoer does not set `NODE_ENV`.
+Also, it finds the client address in a forwarded header only. A deployment with no
+reverse proxy sends no such header, so every caller shares one counter.
+
+An invite code has 6 characters from an alphabet of 32. This gives 1,073,741,824
+codes. At 15 attempts each minute, one client makes 21,600 attempts each day.
+
+### Session cookies
+
+The `Secure` attribute follows the scheme in `BETTER_AUTH_URL`, or in
+`FRONTEND_URL` if `BETTER_AUTH_URL` is empty. An `https` deployment gets `Secure`
+cookies, and better-auth adds the `__Secure-` prefix to the cookie name. An `http`
+deployment gets cookies without the attribute, because a browser discards a
+`Secure` cookie on a plain connection.
 
 ### The reverse proxy
 

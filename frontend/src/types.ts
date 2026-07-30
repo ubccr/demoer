@@ -146,6 +146,9 @@ export interface ClassSummary {
   inviteCode: string
   tutorialSlugs: string[]
   status: "active" | "ended"
+  // Whether the invite code still admits new students. Students already
+  // enrolled keep their access when this is false.
+  joinOpen: boolean
   createdAt: string
   expiresAt: string
   endedAt: string | null

@@ -9,6 +9,16 @@ import { recordEvent } from "./events.js";
 
 const PENDING_MESSAGE = "Your account is awaiting administrator approval.";
 
+// Whether session cookies get the Secure flag. This used to test
+// NODE_ENV === "production", but nothing sets NODE_ENV — not the systemd unit,
+// not either env example — so it was false in packaged installs and real
+// deployments served session cookies without Secure. The deployment URL is the
+// honest signal: if users reach the app over https, its cookie is https-only.
+// Plain-http deployments (the packaged default) are unaffected, since a Secure
+// cookie would simply never be stored there.
+const PUBLIC_URL = process.env.BETTER_AUTH_URL || process.env.FRONTEND_URL || "";
+const USE_SECURE_COOKIES = PUBLIC_URL.startsWith("https://");
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
   emailAndPassword: { enabled: true },
@@ -17,7 +27,7 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24,
   },
   trustedOrigins: [process.env.FRONTEND_URL || "http://localhost:3000"],
-  advanced: { useSecureCookies: process.env.NODE_ENV === "production" },
+  advanced: { useSecureCookies: USE_SECURE_COOKIES },
   plugins: [
     anonymous(),
     adminPlugin({

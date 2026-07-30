@@ -114,6 +114,9 @@ function ClassesPage() {
                       ) : (
                         <Badge variant="outline">Ended</Badge>
                       )}
+                      {c.status === "active" && !c.joinOpen && (
+                        <Badge variant="secondary">Closed</Badge>
+                      )}
                     </div>
                     <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
                       <span className="font-mono tracking-wider">{c.inviteCode}</span>

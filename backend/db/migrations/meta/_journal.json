@@ -50,6 +50,13 @@
       "when": 1784127943453,
       "tag": "0006_shocking_wrecker",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1785417651848,
+      "tag": "0007_nebulous_sasquatch",
+      "breakpoints": true
     }
   ]
 }

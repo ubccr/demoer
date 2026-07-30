@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { apiFetch } from "@/lib/api"
 import { fetchSession, canTeach } from "@/lib/auth"
 import type { ClassDetail } from "@/types"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import {
   ChevronLeftIcon,
   CopyIcon,
@@ -89,13 +90,25 @@ function ClassDetailPage() {
   const [extendOpen, setExtendOpen] = useState(false)
   const [extendValue, setExtendValue] = useState("30")
   const [extending, setExtending] = useState(false)
+  const [savingJoin, setSavingJoin] = useState(false)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+  // A toggle in flight is newer than anything the 4s poll can report, so the
+  // poll must not overwrite it and flicker the switch back.
+  const savingJoinRef = useRef(false)
 
   const cls = data.class
   const active = cls.status === "active"
 
   const load = useCallback(() => {
-    apiFetch<ClassDetail>(`/classes/${cls.id}`).then(setData).catch(() => {})
+    apiFetch<ClassDetail>(`/classes/${cls.id}`)
+      .then((next) =>
+        setData((prev) =>
+          savingJoinRef.current
+            ? { ...next, class: { ...next.class, joinOpen: prev.class.joinOpen } }
+            : next,
+        ),
+      )
+      .catch(() => {})
   }, [cls.id])
 
   useEffect(() => {
@@ -156,6 +169,28 @@ function ClassDetailPage() {
     }
   }
 
+  // Optimistic: the switch moves at once, and rolls back if the write fails.
+  const setJoinOpen = async (open: boolean) => {
+    const previous = cls.joinOpen
+    savingJoinRef.current = true
+    setSavingJoin(true)
+    setData((d) => ({ ...d, class: { ...d.class, joinOpen: open } }))
+    try {
+      await apiFetch(`/classes/${cls.id}/join-open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ open }),
+      })
+      toast.success(open ? "Class is open to new students" : "Class is closed to new students")
+    } catch {
+      setData((d) => ({ ...d, class: { ...d.class, joinOpen: previous } }))
+      toast.error("Could not change joining")
+    } finally {
+      savingJoinRef.current = false
+      setSavingJoin(false)
+    }
+  }
+
   const endClass = async () => {
     setEnding(true)
     try {
@@ -194,6 +229,7 @@ function ClassDetailPage() {
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight">{cls.name}</h1>
               {active ? <Badge variant="default">Active</Badge> : <Badge variant="outline">Ended</Badge>}
+              {active && !cls.joinOpen && <Badge variant="secondary">Closed to new students</Badge>}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               {cls.tutorialSlugs.join(", ")}
@@ -282,22 +318,48 @@ function ClassDetailPage() {
 
         {active && (
           <Card className="mb-6">
-            <CardContent className="flex items-center justify-between gap-4 py-5">
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
               <div>
                 <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Invite code</div>
-                <div className="font-mono text-4xl font-bold tracking-[0.3em]">{cls.inviteCode}</div>
+                <div
+                  className={
+                    cls.joinOpen
+                      ? "font-mono text-4xl font-bold tracking-[0.3em]"
+                      : "font-mono text-4xl font-bold tracking-[0.3em] text-muted-foreground/50"
+                  }
+                >
+                  {cls.inviteCode}
+                </div>
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="outline" onClick={copy}>
+                <Button variant="outline" onClick={copy} disabled={!cls.joinOpen}>
                   {copied ? <CheckIcon className="size-4 text-emerald-500" /> : <CopyIcon className="size-4" />}
                   {copied ? "Copied" : "Copy code"}
                 </Button>
-                <Button variant="outline" onClick={copyLink}>
+                <Button variant="outline" onClick={copyLink} disabled={!cls.joinOpen}>
                   {copiedLink ? <CheckIcon className="size-4 text-emerald-500" /> : <LinkIcon className="size-4" />}
                   {copiedLink ? "Copied" : "Copy join link"}
                 </Button>
               </div>
             </CardContent>
+            <CardFooter className="flex items-center justify-between gap-4">
+              <div>
+                <Label htmlFor="join-open" className="text-sm font-medium">
+                  Open to new students
+                </Label>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {cls.joinOpen
+                    ? "Anyone with the code can join."
+                    : "The code no longer works. Students already in the class keep their access."}
+                </p>
+              </div>
+              <Switch
+                id="join-open"
+                checked={cls.joinOpen}
+                disabled={savingJoin}
+                onCheckedChange={(checked: boolean) => setJoinOpen(checked)}
+              />
+            </CardFooter>
           </Card>
         )}
 
