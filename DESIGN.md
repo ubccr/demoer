@@ -397,6 +397,10 @@ The primary service is the default terminal tab. The `primary` field in
 `config.yml` names it. The backend uses the first terminal service when the field
 is absent.
 
+The backend does not examine the compose file for unsafe settings. It starts what
+the file contains. The tutorial author is responsible for the container limits.
+Refer to [docs/SECURE-TUTORIALS.md](docs/SECURE-TUTORIALS.md).
+
 ### tutorial/ pages
 
 The `tutorial/` directory holds the tutorial pages. Each page is a numbered
@@ -420,7 +424,53 @@ Environment variables configure the backend:
 | `PROXY_HOST_DOMAIN` | The base domain for the reverse proxy. |
 | `SESSION_IDLE_TIMEOUT_MINUTES` | The idle time before a pause. The default is 30. |
 | `SESSION_STOP_TIMEOUT_MINUTES` | The idle time before a stop. The default is 0 (off). |
+| `MAX_SESSIONS_PER_USER` | The maximum live sessions for one account. The default is 5. |
+| `TRUSTED_PROXY_HOPS` | The number of reverse proxies in front of the backend. The default is 1. |
 | `LOG_LEVEL` | The log level for pino. |
+
+## Security model
+
+### Trust boundaries
+
+| Boundary | Who is trusted |
+|---|---|
+| The tutorial content directory | The operator. A compose file can request host access, and the backend starts it. |
+| The tutorial container | Nobody. The learner has a root shell in it. |
+| The API | The signed-in user, for their own sessions. |
+
+### Access rules
+
+The owner of a session reaches that session. An admin reaches every session. A
+teacher reaches only the sessions that started in a class that teacher runs.
+
+Only the owner attaches a terminal. Staff do not.
+
+### Cross-origin rules
+
+Only `FRONTEND_URL` makes cross-origin API requests with credentials. The proxy
+subdomains are not permitted, because a learner controls what they serve.
+
+Requests that change state must come from `FRONTEND_URL` when they carry an
+`Origin` header. A request with no `Origin` header is permitted, because browsers
+always send that header on a cross-origin write. This keeps non-browser clients,
+such as the CLI, in operation.
+
+### The reverse proxy
+
+The proxy has no authentication. The subdomain contains a 12-character session
+identifier, and that identifier is the only control. Any person who has the URL
+reaches the container port.
+
+The URL is visible in DNS queries, in the TLS server name, in the `Referer`
+header, and in browser history. Therefore a published port is public. Tutorial
+authors must publish only necessary ports. Refer to
+[docs/SECURE-TUTORIALS.md](docs/SECURE-TUTORIALS.md).
+
+The proxy sends requests only to `127.0.0.1`, and only to a port that Docker
+publishes for the container of that session. It does not follow redirects from a
+container. It removes demoer's own cookies and the `Authorization` header before
+it sends a request to a container, and it limits a container's `Set-Cookie` to
+that container's own subdomain.
 
 ## Packaging and start
 

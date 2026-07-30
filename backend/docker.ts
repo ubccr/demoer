@@ -339,7 +339,11 @@ async function forEachSessionContainer(
       const state = await getContainerState(id);
       await fn(id, state);
     } catch (err) {
-      log.debug({ err, sessionId, service }, `${what} failed for container`);
+      // Warn, not debug: a failed start (typically a host-port conflict with
+      // another session) leaves the session looking healthy while its ports
+      // resolve elsewhere. Callers verify with getSessionDockerStatus, and this
+      // is the only record of *why*.
+      log.warn({ err, sessionId, service }, `${what} failed for container`);
     }
   }
 }

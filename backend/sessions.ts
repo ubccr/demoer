@@ -88,6 +88,19 @@ export async function setSessionPage(id: string, page: number): Promise<void> {
   await db.update(liveSession).set({ currentPage: page }).where(eq(liveSession.id, id))
 }
 
+// Drop every cached host binding for a session.
+//
+// portCache/protocolCache map a container port to the *host* port it is currently
+// published on. That binding is only valid while the container is running: Docker
+// assigns ephemeral host ports at start time, so a stop/start gives a container a
+// new one — and frees the old one for a different session's container to claim.
+// A cache entry that outlives the container it describes therefore points the
+// proxy at another tenant. Call this from every transition that can rebind ports.
+function invalidatePorts(rt: PendingSession): void {
+  rt.portCache.clear()
+  rt.protocolCache.clear()
+}
+
 // Discover published container ports for a freshly (re)created session.
 export async function discoverExposedPorts(containers: Map<string, string>): Promise<ExposedPort[]> {
   const exposedPorts: ExposedPort[] = []
@@ -140,7 +153,7 @@ export async function markSessionRunning(
   }
   rt.containers = containers
   rt.exposedPorts = exposedPorts
-  rt.portCache = new Map()
+  invalidatePorts(rt)
   rt.status = "running"
   rt.lastActiveAt = Date.now()
   await db
@@ -172,10 +185,28 @@ export async function acquireSession(sessionId: string): Promise<PendingSession 
     await persistStatus(sessionId, "running")
   } else if (rt.status === "stopped") {
     log.info({ sessionId }, "resuming stopped session (start)")
+    // Docker hands out fresh ephemeral host ports on start, so every cached
+    // binding is stale here — and the port one of them names may already belong
+    // to a different session's container.
+    invalidatePorts(rt)
     await startSessionContainers(sessionId)
     rt.containers = await getSessionContainers(sessionId)
+
+    // Only promote to "running" if Docker agrees. Per-container start failures
+    // (commonly a host-port conflict) are logged and swallowed rather than
+    // thrown, so without this the session would look healthy while its ports
+    // resolved to whatever else now holds them.
+    const dockerStatus = await getSessionDockerStatus(sessionId)
+    if (dockerStatus !== "running") {
+      log.error({ sessionId, dockerStatus }, "resume failed: containers did not start")
+      return undefined
+    }
+    rt.exposedPorts = await discoverExposedPorts(rt.containers)
     rt.status = "running"
-    await persistStatus(sessionId, "running")
+    await db
+      .update(liveSession)
+      .set({ status: "running", exposedPorts: rt.exposedPorts })
+      .where(eq(liveSession.id, sessionId))
   }
 
   rt.refCount++
@@ -251,7 +282,7 @@ export async function resetSession(sessionId: string): Promise<boolean> {
 
   rt.containers = await getSessionContainers(sessionId)
   rt.exposedPorts = await discoverExposedPorts(rt.containers)
-  rt.portCache = new Map()
+  invalidatePorts(rt)
   rt.status = "running"
   rt.lastActiveAt = Date.now()
 
@@ -284,6 +315,9 @@ async function forceStop(sessionId: string, rt: Runtime): Promise<void> {
   // docker stop kills the exec'd processes; drop the now-dead streams.
   killSessionTerminals(sessionId)
   await stopSessionContainers(sessionId)
+  // The host ports are released back to the pool the moment the containers stop,
+  // so any cached binding now describes whatever claims them next.
+  invalidatePorts(rt)
   rt.status = "stopped"
   await persistStatus(sessionId, "stopped")
   recordEvent({ type: "tutorial.stop", userId: rt.userId, sessionId, slug: rt.slug, detail: "idle timeout" })
@@ -326,6 +360,7 @@ function rowToRuntime(
     serviceNames: row.serviceNames,
     containers,
     portCache: new Map(),
+    protocolCache: new Map(),
     exposedPorts: row.exposedPorts,
     userId: row.userId,
     classId: row.classId ?? undefined,
@@ -487,18 +522,30 @@ export function getSessionOwner(sessionId: string): string | undefined {
 // session isn't in the in-memory map (e.g. after a failed rehydrate), so the
 // status page can still authorize teardown of a stranded session.
 export async function getPersistedSessionOwner(sessionId: string): Promise<string | undefined> {
+  return (await getPersistedSessionOwnership(sessionId))?.userId
+}
+
+// Owner and owning class of a persisted session, for authorizing actions on a
+// session that isn't in the in-memory map (e.g. after a failed rehydrate). The
+// classId is what scopes a teacher's reach to their own classes.
+export async function getPersistedSessionOwnership(
+  sessionId: string,
+): Promise<{ userId: string; classId: string | null } | undefined> {
   const [row] = await db
-    .select({ userId: liveSession.userId })
+    .select({ userId: liveSession.userId, classId: liveSession.classId })
     .from(liveSession)
     .where(eq(liveSession.id, sessionId))
-  return row?.userId
+  return row
 }
 
 export function getSessionByShortId(
   shortId: string,
 ): { sessionId: string; session: PendingSession } | undefined {
+  // Exact match, not a prefix. A prefix match is only safe while the caller
+  // guarantees a full-length id (the proxy's host regex pins 12 hex chars), and
+  // that is not a property this function should depend on.
   for (const [id, session] of sessions) {
-    if (id.replace(/-/g, "").startsWith(shortId)) return { sessionId: id, session }
+    if (sessionShortId(id) === shortId) return { sessionId: id, session }
   }
   return undefined
 }

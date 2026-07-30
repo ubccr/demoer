@@ -60,6 +60,17 @@ export async function createClass(input: CreateClassInput) {
   return row
 }
 
+// Whether this teacher owns the given class. Used to scope a teacher's reach
+// over live sessions to the classes they actually run; admins bypass it.
+export async function teacherOwnsClass(classId: string, teacherId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: classroom.id })
+    .from(classroom)
+    .where(and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
+    .limit(1)
+  return !!row
+}
+
 // `anyOwner` (admins) skips the teacher-ownership filter so any class matches.
 export async function getOwnedClass(classId: string, teacherId: string, anyOwner = false) {
   const [cls] = await db

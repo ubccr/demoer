@@ -12,7 +12,14 @@ export interface ProxyConfig { hostEnabled: boolean; hostDomain: string; backend
 export interface PendingSession {
   composePath: string; slug: string; shells: Map<string, string>; users: Map<string, string>; workdirs: Map<string, string>
   primaryService: string; serviceNames: string[]
-  containers: Map<string, string>; portCache: Map<string, number>
+  containers: Map<string, string>
+  // Both caches are keyed "service:containerPort" and describe a *running*
+  // container's host binding. A host port only identifies a container while that
+  // container is up — Docker reassigns ephemeral ports across a stop/start, and
+  // another session's container can take the vacated one. So both must be dropped
+  // by invalidatePorts() on every transition that can rebind ports.
+  portCache: Map<string, number>
+  protocolCache: Map<string, "http" | "https">
   exposedPorts: ExposedPort[]
   // Auth/class ownership (set when a class student launches a tutorial).
   userId?: string; classId?: string
@@ -62,4 +69,15 @@ export interface StatusResponse {
 }
 
 // --- Proxy types ---
-export interface ResolvedTarget { host: string; port: number; path: string; protocol: "http" | "https" }
+export interface ResolvedTarget {
+  host: string; port: number; path: string; protocol: "http" | "https"
+  // False when `protocol` is just the default guess rather than a value proven by
+  // an earlier request. Only an unproven target may be flipped on an ambiguous
+  // connection reset, so a transient reset can't retarget a known-good service.
+  protocolKnown: boolean
+  // Write the working protocol back to the owning session's cache, so later
+  // requests to this service:port start with the right one. Session-scoped on
+  // purpose: "this host port speaks https" is only true while the container
+  // holding that port is alive, and ports are recycled between containers.
+  rememberProtocol: (protocol: "http" | "https") => void
+}

@@ -30,7 +30,7 @@ import {
     deleteSession,
     resetSession,
     setSessionPage,
-    getPersistedSessionOwner,
+    getPersistedSessionOwnership,
     rehydrateSessions,
     idleSweep,
     findUserSessionForSlug,
@@ -76,6 +76,7 @@ import {
     deleteClass,
     getActiveEnrollmentForUser,
     findExpiredActiveClasses,
+    teacherOwnsClass,
 } from "./classes.js";
 import {
     recordTutorialStart,
@@ -124,22 +125,19 @@ const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
 const WS_OPEN = 1;
 
-// Only the configured frontend and (when host proxying is on) the proxy
-// domain + its per-session subdomains may make credentialed cross-origin
-// requests. Everything else is rejected — reflecting arbitrary origins with
-// credentials enabled would let any website act as a logged-in user.
+// Only the configured frontend may make credentialed cross-origin requests.
+// Everything else is rejected — reflecting arbitrary origins with credentials
+// enabled would let any website act as a logged-in user.
+//
+// The proxy's per-session subdomains are deliberately NOT allowed. They serve
+// content a learner controls (they have a root shell in the container), and they
+// are same-site with the app, so their requests carry the SameSite=Lax session
+// cookie. Allowing them let a page served from any tutorial container read the
+// API as whoever visited it — including /api/classes, which returns invite codes.
+// Container content is opened in a new tab, never framed, so nothing legitimate
+// needs to call the API from those origins.
 function isAllowedOrigin(origin: string): boolean {
-    if (origin === FRONTEND_URL) return true;
-    if (!PROXY_HOST_ENABLED) return false;
-    try {
-        const { hostname } = new URL(origin);
-        return (
-            hostname === PROXY_HOST_DOMAIN ||
-            hostname.endsWith(`.${PROXY_HOST_DOMAIN}`)
-        );
-    } catch {
-        return false;
-    }
+    return origin === FRONTEND_URL;
 }
 
 function buildProxyConfig(sessionId: string): ProxyConfig {
@@ -175,6 +173,37 @@ app.use(
         credentials: true,
     }),
 );
+
+// CSRF: reject state-changing requests that come from an origin other than the
+// frontend.
+//
+// CORS alone is not enough. It governs whether a response may be *read*; the
+// request runs either way. The session cookie is SameSite=Lax, so any same-site
+// origin — notably a tutorial container on a proxy subdomain — can fire a POST
+// that carries it, and several write routes (session delete, reset, class end)
+// need no request body, so a plain HTML form is sufficient.
+//
+// A missing Origin is allowed deliberately. Browsers always send Origin on
+// cross-origin writes, so its absence means a non-browser client; the CLI posts
+// to /api/sessions without one (cli/src/api.ts). This is a CSRF defence, not an
+// authentication mechanism — every route still enforces auth itself.
+const CSRF_SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+app.use("/api/*", async (c, next) => {
+    if (CSRF_SAFE_METHODS.has(c.req.method)) return next();
+    // better-auth applies its own `trustedOrigins` check to these.
+    if (c.req.path.startsWith("/api/auth/")) return next();
+
+    const origin = c.req.header("origin");
+    if (origin && !isAllowedOrigin(origin)) {
+        logger.warn(
+            { origin, path: c.req.path, method: c.req.method },
+            "rejected cross-origin write",
+        );
+        return c.json({ error: "forbidden" }, 403);
+    }
+    await next();
+});
 
 // --- better-auth ---
 // Mount the auth handler (sign-up/in/out, session, anonymous, ...).
@@ -291,18 +320,52 @@ app.get("/api/me", async (c) => {
 
 // --- Class routes ---
 
-// Best-effort client identity for rate limiting: first X-Forwarded-For hop
-// when behind the reverse proxy, else the socket address.
+// Reverse proxies between the internet and this server. The shipped nginx
+// config is exactly one hop; set to 0 when the server is reached directly.
+const TRUSTED_PROXY_HOPS = Math.max(
+    0,
+    Math.trunc(Number(process.env.TRUSTED_PROXY_HOPS ?? 1)) || 0,
+);
+
+// Client identity for rate limiting.
+//
+// X-Forwarded-For is append-only and attacker-controlled on the LEFT: a client
+// can send its own header and nginx ($proxy_add_x_forwarded_for) appends the peer
+// it actually saw. So the trustworthy entry is counted from the right, one
+// position per proxy we sit behind. Reading the leftmost entry — as this used to
+// — let anyone reset their own rate-limit bucket by rotating the header, which
+// defeated the invite-code brute-force limiter entirely.
 function clientKey(c: Context): string {
-    const forwarded = c.req.header("x-forwarded-for");
-    const firstHop = forwarded?.split(",")[0]?.trim();
-    if (firstHop) return firstHop;
-    return getConnInfo(c).remote.address ?? "unknown";
+    const socketAddress = getConnInfo(c).remote.address ?? "unknown";
+    if (TRUSTED_PROXY_HOPS === 0) return socketAddress;
+
+    const hops =
+        c.req
+            .header("x-forwarded-for")
+            ?.split(",")
+            .map((hop) => hop.trim())
+            .filter(Boolean) ?? [];
+    // Fewer entries than proxies means the header did not come from our own
+    // chain, so none of it is trustworthy.
+    return hops[hops.length - TRUSTED_PROXY_HOPS] ?? socketAddress;
 }
 
 // Joining is unauthenticated and the invite code is short — rate-limit it so
 // codes can't be brute-forced.
 const joinRateLimiter = createRateLimiter({ windowMs: 60_000, max: 15 });
+
+// Launching a tutorial pulls images and starts containers, so it is by far the
+// most expensive thing an authenticated caller can ask for. Keyed on the user id
+// rather than the client address: the route is authenticated, and an account is
+// harder to rotate than an IP.
+const launchRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
+
+// Live sessions one account may hold at once. Each is a running set of
+// containers, so without a cap a single account can occupy the host.
+const MAX_SESSIONS_PER_USER = Math.max(
+    1,
+    Math.trunc(Number(process.env.MAX_SESSIONS_PER_USER)) || 5,
+);
 
 // Public: join a class with an invite code (mints/resumes a student session).
 app.post("/api/classes/join", async (c) => {
@@ -548,24 +611,37 @@ app.get("/api/sessions/launch/:launchId/events", async (c) => {
     });
 });
 
-// Fail-closed access check for a single session: the caller must be its owner
-// or staff. Returns the error to send, or null when access is granted.
-function checkSessionAccess(
+// Fail-closed access check for a single session. Access is granted to the
+// session's owner, to any admin, and to a teacher only for sessions launched
+// inside a class that teacher runs. Returns the error to send, or null when
+// access is granted.
+//
+// The class scoping matters: a bare canTeach() check let any teacher reset or
+// delete *any* session on the host, including an admin's own and those of other
+// teachers' classes.
+async function checkSessionAccess(
     user: AuthUser,
     sessionId: string,
-): { error: string; status: 403 | 404 } | null {
-    if (!getSession(sessionId)) return { error: "not found", status: 404 };
-    const owner = getSessionOwner(sessionId);
-    if (owner !== user.id && !canTeach(user))
-        return { error: "forbidden", status: 403 };
-    return null;
+): Promise<{ error: string; status: 403 | 404 } | null> {
+    const session = getSession(sessionId);
+    if (!session) return { error: "not found", status: 404 };
+    if (getSessionOwner(sessionId) === user.id) return null;
+    if (isAdmin(user)) return null;
+    if (
+        user.role === "teacher" &&
+        session.classId &&
+        (await teacherOwnsClass(session.classId, user.id))
+    ) {
+        return null;
+    }
+    return { error: "forbidden", status: 403 };
 }
 
-app.get("/api/sessions/:id", (c) => {
+app.get("/api/sessions/:id", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
+    const denied = await checkSessionAccess(user, id);
     if (denied) return c.json({ error: denied.error }, denied.status);
     const session = getSession(id)!;
     const response: SessionInfoResponse = {
@@ -583,7 +659,7 @@ app.post("/api/sessions/:id/reset", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
+    const denied = await checkSessionAccess(user, id);
     if (denied) return c.json({ error: denied.error }, denied.status);
     try {
         const ok = await resetSession(id);
@@ -607,22 +683,22 @@ app.post("/api/sessions/:id/reset", async (c) => {
 // The session's live server-side terminals. Because execs outlive the WebSocket,
 // a reloading client uses this to rebuild its tab bar and reattach to every shell
 // it had open (including extra ones, whose ids are client-generated).
-app.get("/api/sessions/:id/terminals", (c) => {
+app.get("/api/sessions/:id/terminals", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
+    const denied = await checkSessionAccess(user, id);
     if (denied) return c.json({ error: denied.error }, denied.status);
     return c.json({ terminals: listTerminals(id) });
 });
 
 // Explicitly close one terminal (the user closed the tab, rather than merely
 // navigating away). Without this every detach would be ambiguous.
-app.post("/api/sessions/:id/terminals/:termId/close", (c) => {
+app.post("/api/sessions/:id/terminals/:termId/close", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
+    const denied = await checkSessionAccess(user, id);
     if (denied) return c.json({ error: denied.error }, denied.status);
     killTerminal(id, c.req.param("termId"));
     return c.json({ ok: true });
@@ -636,14 +712,20 @@ app.post("/api/sessions/:id/delete", async (c) => {
     // A session can be visible on the status page (derived from Docker) yet
     // missing from the in-memory map — e.g. after a failed rehydrate.
     // deleteSession falls back to the DB row / Docker labels for teardown, so
-    // don't hard-require in-memory presence: staff may delete any session, an
-    // owner only their own (verified against the persisted row).
+    // don't hard-require in-memory presence: authorize against the persisted row
+    // instead, applying the same rule as checkSessionAccess (owner, admin, or a
+    // teacher who runs the owning class).
     if (getSession(id)) {
-        const denied = checkSessionAccess(user, id);
+        const denied = await checkSessionAccess(user, id);
         if (denied) return c.json({ error: denied.error }, denied.status);
-    } else if (!canTeach(user)) {
-        const owner = await getPersistedSessionOwner(id);
-        if (owner !== user.id) return c.json({ error: "forbidden" }, 403);
+    } else if (!isAdmin(user)) {
+        const row = await getPersistedSessionOwnership(id);
+        const allowed =
+            row?.userId === user.id ||
+            (user.role === "teacher" &&
+                !!row?.classId &&
+                (await teacherOwnsClass(row.classId, user.id)));
+        if (!allowed) return c.json({ error: "forbidden" }, 403);
     }
     try {
         await deleteSession(id);
@@ -660,7 +742,7 @@ app.post("/api/sessions/:id/page", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
-    const denied = checkSessionAccess(user, id);
+    const denied = await checkSessionAccess(user, id);
     if (denied) return c.json({ error: denied.error }, denied.status);
     const body = (await c.req.json().catch(() => ({}))) as { page?: unknown };
     const page = Number(body.page);
@@ -774,6 +856,7 @@ async function startNewSession(
         serviceNames: info.serviceNames,
         containers: new Map(),
         portCache: new Map(),
+        protocolCache: new Map(),
         exposedPorts: [],
         userId,
         classId: ownerClassId,
@@ -846,6 +929,9 @@ async function startNewSession(
 app.post("/api/sessions", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
+    if (!launchRateLimiter(user.id)) {
+        return c.json({ error: "Too many launches — try again shortly" }, 429);
+    }
 
     // Optional client-supplied launchId: the browser opens an SSE on it first,
     // then POSTs here so we can stream coarse progress while containers come up.
@@ -873,6 +959,24 @@ app.post("/api/sessions", async (c) => {
     try {
         const resumed = await resumeExistingSession(user.id, slug, progress);
         if (resumed) return c.json(resumed);
+
+        // Past this point we are about to create a new set of containers, so the
+        // quota applies. Resuming above is deliberately exempt — it creates
+        // nothing, and blocking it would strand a user at their limit with no way
+        // back into a tutorial they already have open.
+        const mine = await getSessionsForUser(user.id);
+        if (mine.length >= MAX_SESSIONS_PER_USER) {
+            sessionLog.warn(
+                { userId: user.id, open: mine.length, limit: MAX_SESSIONS_PER_USER },
+                "session quota reached",
+            );
+            return c.json(
+                {
+                    error: `You have ${mine.length} tutorials open (limit ${MAX_SESSIONS_PER_USER}). Stop one before starting another.`,
+                },
+                429,
+            );
+        }
 
         const created = await startNewSession(
             user.id,

@@ -51,6 +51,14 @@ See [DESIGN.md](DESIGN.md#tutorial-content-format) for the full content format, 
 [the reverse proxy](DESIGN.md#reverse-proxy) for the subdomain scheme and the
 `PROXY_HOST_ENABLED` / `PROXY_HOST_DOMAIN` variables.
 
+> [!WARNING] **Read this before writing a compose file:**
+> **[docs/SECURE-TUTORIALS.md](docs/SECURE-TUTORIALS.md)**.
+> Learners get a root shell in the container and every tutorial shares one host,
+> so the compose file is the security boundary — and demoer starts whatever you
+> write without checking it. The guide covers resource limits, capability drops,
+> networking, publishing ports safely, and has a hardened template plus a
+> pre-flight checklist.
+
 ## Installation
 
 Demoer ships as a self-contained binary — a Node.js [Single Executable
