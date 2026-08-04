@@ -23,7 +23,12 @@ export interface EditorBinding {
   dirty: boolean
   rev: number
   conflict: ConflictResponse | null
-  save: () => Promise<void>
+  /**
+   * Persist now. `force` sends even when nothing was typed — what a manual Save
+   * button means, and the only way a check that runs on save is reachable for a
+   * document the author has not edited.
+   */
+  save: (opts?: { force?: boolean }) => Promise<void>
   /** Re-base on the server's version, discarding local text. */
   takeTheirs: () => void
   /** Re-send local text on top of the server's revision. */
@@ -119,9 +124,9 @@ export function useRevisionBinding(opts: RevisionBindingOptions): EditorBinding 
   }, [docKey])
 
   const runSave = useCallback(
-    (text: string) => {
+    (text: string, force = false) => {
       const task = async () => {
-        if (!dirtyRef.current) return
+        if (!dirtyRef.current && !force) return
         setStatus("saving")
         try {
           const next = await persist(text, revRef.current)
@@ -165,10 +170,13 @@ export function useRevisionBinding(opts: RevisionBindingOptions): EditorBinding 
     [autosaveMs, runSave],
   )
 
-  const save = useCallback(async () => {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    await runSave(docRef.current)
-  }, [runSave])
+  const save = useCallback(
+    async (opts?: { force?: boolean }) => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+      await runSave(docRef.current, opts?.force ?? false)
+    },
+    [runSave],
+  )
 
   const takeTheirs = useCallback(() => {
     if (!conflict) return

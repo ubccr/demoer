@@ -97,6 +97,10 @@ An admin who accepts an error can save the file. That is permission to continue
 to work, not permission to publish. The tutorial stays a draft until the error
 is gone.
 
+Press **Save compose file** to run the checks on the server, even if you changed
+nothing. This is how you see the errors in a tutorial you imported from disk. A
+file that did not change keeps its revision, and it adds nothing to the history.
+
 A saved compose file is also written to
 `content/<slug>/container/docker-compose.yml`. Docker builds and runs from that
 file. If the write fails, the app says so and unpublishes the tutorial, because

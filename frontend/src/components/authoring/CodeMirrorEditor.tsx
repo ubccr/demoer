@@ -46,7 +46,9 @@ export function CodeMirrorEditor({
           key: "Mod-s",
           preventDefault: true,
           run: () => {
-            void binding.save()
+            // Same intent as the Save button, so the same force: asking to save
+            // a file you have not typed in has to reach the server.
+            void binding.save({ force: true })
             return true
           },
         },

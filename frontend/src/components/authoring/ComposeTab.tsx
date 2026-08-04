@@ -168,12 +168,18 @@ function LoadedComposeTab({
   }, [binding.initialDoc, doc.primaryService])
 
   // persist reports the outcome; this only has to not throw past React.
-  const save = () => void binding.save()
+  //
+  // force: the checks run on the server, on save, so a file nobody has typed in
+  // has to be sent for them to run at all. Without it, pressing Save on a
+  // tutorial imported from disk with an error in it did nothing — no request, no
+  // dialog, no message — and the same silence looked like the override being
+  // withheld from the account that happened to be signed in.
+  const save = () => void binding.save({ force: true })
 
   const saveAnyway = () => {
     if (!blocked) return
     acknowledgeRef.current = [...new Set(blocked.findings.map((f) => f.id))]
-    void binding.save()
+    void binding.save({ force: true })
   }
 
   const adoptDisk = async () => {

@@ -625,7 +625,15 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       )
     }
 
-    const nextRev = updateComposeText(row.id, rev, body.text, user.id)
+    // The editor sends the file whether or not it was typed in, because the
+    // checks above only run on a save and an author has to be able to ask for
+    // them. Text that already matches gets no new revision and no history entry
+    // — five identical versions would push the real ones out — and it cannot
+    // lose a revision race either, there being nothing to overwrite. The disk
+    // copy is still rewritten below: pressing Save is what the drift warning
+    // tells the author to do.
+    const unchanged = body.text === row.composeText
+    const nextRev = unchanged ? row.composeRev : updateComposeText(row.id, rev, body.text, user.id)
     if (nextRev === null) {
       const cur = getDbTutorialBySlug(row.slug)!
       return conflict(c, "compose", rev, { rev: cur.composeRev, text: cur.composeText })
