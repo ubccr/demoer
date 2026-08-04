@@ -22,7 +22,10 @@ export interface CreateClassInput {
 }
 
 export async function createClass(input: CreateClassInput) {
-  const valid = new Set(listTutorials().map((t) => t.slug))
+  // Published only. A class built from a draft would look fine to the teacher who
+  // created it and show an empty tutorial list to every student, with nothing
+  // anywhere to explain why.
+  const valid = new Set(listTutorials({ includeDrafts: false }).map((t) => t.slug))
   const slugs = input.tutorialSlugs.filter((s) => valid.has(s))
   if (slugs.length === 0) throw new Error("no valid tutorials selected")
 

@@ -3,9 +3,14 @@
 This document tells you how to write a tutorial that is safe to run on a shared
 host. Read it before you write a `docker-compose.yml` for a tutorial.
 
-Demoer does not check your compose file. It starts what you write. Therefore this
-document is the only control. Each rule below tells you what to do, why to do it,
-and what to copy.
+Demoer does not check your compose file when it starts a session. It starts what
+you write.
+
+The compose editor in the browser does check the file, and section 9 describes
+that check. But the check finds only the mistakes it knows about, you are
+permitted to save past it, and a file that reaches the host another way is never
+checked at all. So you remain the control. Each rule below tells you what to do,
+why to do it, and what to copy.
 
 ## Terminology
 
@@ -60,6 +65,39 @@ services:
 
 The limits are for each service, not for each tutorial. A tutorial with four
 services and a 256 MB limit can use 1 GB.
+
+### The two forms
+
+Compose accepts a second form for these three limits:
+
+```yaml
+services:
+  shell:
+    image: alpine:3.21
+    deploy:
+      resources:
+        limits:
+          memory: 256M       # replaces mem_limit
+          cpus: "0.5"        # replaces the service-level cpus
+          pids: 128          # replaces pids_limit
+```
+
+Both forms are in the Compose Specification. Neither one is deprecated. Demoer
+accepts both, and the compose editor counts either one as a limit that is set.
+
+This document uses the short keys, for one reason. The `deploy` section belongs
+to Swarm. The old Python `docker-compose` command ignored all of it. A file with
+its limits in `deploy` therefore ran with no limits, and gave no warning. Demoer
+calls `docker compose`, which applies them correctly, but the short keys have
+never had this failure.
+
+Do not set both forms on one service. Compose refuses to start a project where
+the two values are different:
+
+```
+services.shell: can't set distinct values on 'mem_limit' and
+'deploy.resources.limits.memory': invalid compose project
+```
 
 ## 3. Remove privileges
 
@@ -156,8 +194,11 @@ Publish like this:
 ```
 
 The `127.0.0.1` prefix keeps the port off the host's public interfaces. Demoer
-reaches it through the proxy. Do not use `"8080:8080"` or `"0.0.0.0::8080"`: both
-put the container on the internet, around the proxy.
+reaches it through the proxy. Do not use `"8080:8080"`, `"0.0.0.0::8080"` or
+`"0:8080"`: each one puts the container on the internet, around the proxy. The
+last is easy to mistake for the correct form. `"0:8080"` sets the *host port* to
+0, which lets Docker choose the port but leaves the bind address at every
+interface. Only the `127.0.0.1` prefix limits the bind address.
 
 The empty host-port field is also important. See section 7.
 
@@ -298,11 +339,68 @@ networks:
     internal: true
 ```
 
-## 9. Checklist
+## 9. The editor checks your compose file
+
+A teacher or an admin can edit a compose file in the browser, at `/authoring`.
+This is off until the operator sets `ALLOW_COMPOSE_EDITING=true`. Until then the
+editor is read-only for everybody.
+
+The editor knows the Compose specification, so it reports an unknown key or a
+wrong type as you type. It also applies the rules in this document. A finding has
+one of three levels:
+
+| Level | Effect |
+|---|---|
+| Error | The save stops. Only an admin can continue, and only after they accept each error. A teacher must correct it. |
+| Warning | The save continues, and the tutorial starts, so that the author can test it. Publication stops until it is corrected. |
+| Info | Advice. |
+
+The levels put the two limits in different places, for a reason. An error is a
+rule that no tutorial needs to break, so it stops the save. A warning is work
+that is not complete, so it stops the tutorial from reaching a learner. An
+author can always save and run their own unfinished work.
+
+An acceptance from an admin permits the save. It does not permit publication:
+a tutorial with an error in its compose file stays a draft.
+
+The errors are the ones that break the host or break a second learner:
+
+- `privileged: true`, `cap_add: [ALL]`
+- `pid: host`, `network_mode: host`, `ipc: host`, `uts: host`,
+  `userns_mode: host`, `cgroup: host`
+- a mount of `/var/run/docker.sock`
+- a mount of a host path outside the tutorial directory
+- a fixed host port, or a port that is not bound to `127.0.0.1`
+- `container_name`
+
+A file that has no services, or no service with a terminal, is an error as well.
+That tutorial would open with nothing in it.
+
+Everything else in this document is a warning: a missing memory limit, a missing
+`cap_drop`, an unpinned image, a writable bind mount, a value that looks like a
+credential.
+
+Three limits of the check are important:
+
+1. **It is a list of known mistakes, not a proof.** A compose file with no
+   findings can still be unsafe. The check has no opinion on what your container
+   does after it starts.
+2. **You can save past an error.** You must accept each error by name first. The
+   backend writes that acceptance to the log and to the event log, with your
+   account and the tutorial. This is deliberate: an existing tutorial may need an
+   exception, and a silent block would push the author to edit the file on disk
+   instead, where nothing checks it.
+3. **It runs at save time only.** A file that you place in `content/` by hand,
+   or that arrives with a package, is started without any check.
+
+Use the checklist below. Do not use the editor in place of it.
+
+## 10. Checklist
 
 Check each item before you publish a tutorial:
 
-- [ ] Every service has `mem_limit`, `cpus`, and `pids_limit`.
+- [ ] Every service has `mem_limit`, `cpus`, and `pids_limit`, or the same three
+      limits under `deploy.resources.limits`.
 - [ ] Every service has `cap_drop: [ALL]` and `no-new-privileges:true`.
 - [ ] No service uses `privileged`, `pid: host`, `network_mode: host`, `ipc: host`,
       or `userns_mode: host`.
@@ -322,3 +420,5 @@ Check each item before you publish a tutorial:
 
 - [DESIGN.md](../DESIGN.md) — how demoer works, and the tutorial content format.
 - [README.md](../README.md) — installation and the tutorial directory layout.
+- [WRITING-TUTORIALS.md](WRITING-TUTORIALS.md) — writing a tutorial, in the
+  browser or on disk.

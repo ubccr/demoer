@@ -17,6 +17,14 @@ format — see **[DESIGN.md](DESIGN.md)**.
 
 ## Writing a tutorial
 
+Teachers and admins write tutorials in the browser at `/authoring` — pages in a
+markdown editor, settings in a form, images uploaded — and demoer stores them in
+its database. Full guide: **[docs/WRITING-TUTORIALS.md](docs/WRITING-TUTORIALS.md)**.
+
+Tutorials can also live on disk, which is how the shipped examples work. A
+tutorial on disk runs as soon as it is there; run `demoer import-content` to copy
+it into the database and unlock the browser editor.
+
 A tutorial is a directory under `content/` (the slug is the directory name) with
 three parts:
 
@@ -51,13 +59,21 @@ See [DESIGN.md](DESIGN.md#tutorial-content-format) for the full content format, 
 [the reverse proxy](DESIGN.md#reverse-proxy) for the subdomain scheme and the
 `PROXY_HOST_ENABLED` / `PROXY_HOST_DOMAIN` variables.
 
+Editing a compose file in the browser is a separate capability that is **off by
+default**; it needs `ALLOW_COMPOSE_EDITING=true`, because whoever writes a
+compose file decides what runs on the host. Teachers and admins can edit one;
+only an admin can save a file whose checks still report errors, and a tutorial
+cannot be published while any error or warning is left.
+
 > [!WARNING] **Read this before writing a compose file:**
 > **[docs/SECURE-TUTORIALS.md](docs/SECURE-TUTORIALS.md)**.
 > Learners get a root shell in the container and every tutorial shares one host,
-> so the compose file is the security boundary — and demoer starts whatever you
-> write without checking it. The guide covers resource limits, capability drops,
-> networking, publishing ports safely, and has a hardened template plus a
-> pre-flight checklist.
+> so the compose file is the security boundary — and at launch demoer starts
+> whatever you write, without checking it. (The browser compose editor does lint
+> as you type, but only at save time, only for known mistakes, and you can
+> override it.) The guide covers resource limits, capability drops, networking,
+> publishing ports safely, and has a hardened template plus a pre-flight
+> checklist.
 
 ## Installation
 

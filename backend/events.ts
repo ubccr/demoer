@@ -22,6 +22,14 @@ export type ActivityEventType =
   | "tutorial.stop"
   | "tutorial.reset"
   | "tutorial.delete"
+  // Authoring. `slug` names the tutorial being edited rather than one being run.
+  | "tutorial.create"
+  | "tutorial.update"
+  | "tutorial.publish"
+  | "tutorial.unpublish"
+  | "compose.save"
+  | "asset.upload"
+  | "asset.delete"
 
 export interface ActivityEvent {
   id: number

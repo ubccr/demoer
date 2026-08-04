@@ -1,7 +1,9 @@
 import type { Duplex } from "node:stream"
 
 // --- Tutorial types ---
-export interface TutorialPage { page: number; content: string }
+// `id` and `title` are present only for database-backed tutorials; pages read
+// from disk are identified by their filename ordinal alone.
+export interface TutorialPage { page: number; content: string; id?: string; title?: string }
 export interface TutorialMeta { slug: string; title: string; description: string; difficulty: string; tags: string[] }
 export interface TutorialWithPages extends TutorialMeta { pages: TutorialPage[] }
 export interface TutorialSessionInfo { composePath: string; primary: string; serviceNames: string[]; shells: Map<string, string>; users: Map<string, string>; workdirs: Map<string, string> }

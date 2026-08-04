@@ -60,11 +60,25 @@ import {
 } from "./terminals.js";
 import { createRateLimiter } from "./rate-limit.js";
 import { createWakeLatch } from "./sse.js";
-import { listTutorials, getTutorial, getSessionInfo } from "./tutorials.js";
+import { listTutorials, getTutorial, getSessionInfo, isDraftTutorial } from "./tutorials.js";
+import { getDbTutorialBySlug, getDbAsset } from "./tutorial-store.js";
+import { startPresenceSweeper } from "./presence.js";
+import {
+    importContent,
+    formatImportResults,
+    parseImportArgs,
+    listUnimportedSlugs,
+} from "./tutorial-import.js";
+import {
+    registerAuthoringRoutes,
+    COMPOSE_EDITING_ENABLED,
+    LIMITS,
+} from "./authoring.js";
+import type { AppVariables } from "./authoring.js";
 import { getStatus } from "./status.js";
 import { getRecentEvents } from "./events.js";
 import { auth, canTeach, isAdmin, isStudent } from "./auth.js";
-import type { AuthUser, AuthSession } from "./auth.js";
+import type { AuthUser } from "./auth.js";
 import {
     createClass,
     listClassesForTeacher,
@@ -150,11 +164,6 @@ function buildProxyConfig(sessionId: string): ProxyConfig {
     };
 }
 
-type AppVariables = {
-    pending: PendingSession;
-    user: AuthUser | null;
-    authSession: AuthSession | null;
-};
 const app = new Hono<{ Variables: AppVariables }>();
 const { wss, upgradeWebSocket } = createNodeWebSocket({ app });
 
@@ -188,12 +197,19 @@ app.use(
 // cross-origin writes, so its absence means a non-browser client; the CLI posts
 // to /api/sessions without one (cli/src/api.ts). This is a CSRF defence, not an
 // authentication mechanism — every route still enforces auth itself.
+//
+// /api/auth/* is NOT exempt, though better-auth checks trustedOrigins itself.
+// Its check runs only when the request carries a Cookie header, and two of its
+// endpoints add a Sec-Fetch-based check on top — but sign-in/anonymous has
+// neither, so a cookie-less cross-site POST reached it. That mints an account
+// (which any HTTP client can do anyway) and, worse, returns a Set-Cookie that
+// replaces the session of whoever's browser was made to send it. Checking here
+// too costs nothing: the frontend always sends its own Origin, and the CLI
+// sends none.
 const CSRF_SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 app.use("/api/*", async (c, next) => {
     if (CSRF_SAFE_METHODS.has(c.req.method)) return next();
-    // better-auth applies its own `trustedOrigins` check to these.
-    if (c.req.path.startsWith("/api/auth/")) return next();
 
     const origin = c.req.header("origin");
     if (origin && !isAllowedOrigin(origin)) {
@@ -258,12 +274,19 @@ app.use("/api/*", async (c, next) => {
     await next();
 });
 
-// --- Tutorial routes (read-only from filesystem, scoped by class) ---
+// --- Authoring routes (teachers and admins; see authoring.ts) ---
+// Registered before the reader routes so its /api/authoring/* guard middleware
+// is in place ahead of any handler beneath that prefix.
+registerAuthoringRoutes(app);
+
+// --- Tutorial routes (database-backed, falling back to disk; scoped by class) ---
 
 app.get("/api/tutorials", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ error: "unauthorized" }, 401);
-    const all = listTutorials();
+    // Drafts are work in progress and must not reach a learner. Only staff, who
+    // are the people writing them, see them in the listing.
+    const all = listTutorials({ includeDrafts: canTeach(user) });
     // Only class students are scoped; registered users/teachers/admins see all.
     if (!isStudent(user)) return c.json(all);
     const enr = await getActiveEnrollmentForUser(user.id);
@@ -281,9 +304,62 @@ app.get("/api/tutorials/:slug", async (c) => {
         if (!enr || !enr.class.tutorialSlugs.includes(slug))
             return c.json({ error: "forbidden" }, 403);
     }
+    // A draft reads as "not there" to everyone but staff — except to someone who
+    // already has it running, so that un-publishing never breaks a learner
+    // mid-session.
+    if (
+        isDraftTutorial(slug) &&
+        !canTeach(user) &&
+        !(await findUserSessionForSlug(user.id, slug))
+    ) {
+        return c.json(null, 404);
+    }
     const tutorial = getTutorial(slug);
     if (!tutorial) return c.json(null, 404);
     return c.json(tutorial);
+});
+
+// Serve a tutorial image. Deliberately not under /api/authoring: learners read
+// this, so it carries the same access rules as the tutorial itself.
+app.get("/api/content/:slug/assets/:name", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const slug = c.req.param("slug");
+    const name = c.req.param("name");
+
+    // Class students are scoped to their class's tutorials, or they could
+    // enumerate images from material they were never given.
+    if (isStudent(user)) {
+        const enr = await getActiveEnrollmentForUser(user.id);
+        if (!enr || !enr.class.tutorialSlugs.includes(slug))
+            return c.json({ error: "forbidden" }, 403);
+    }
+    if (isDraftTutorial(slug) && !canTeach(user)) return c.json({ error: "not found" }, 404);
+
+    const row = getDbTutorialBySlug(slug);
+    if (!row) return c.json({ error: "not found" }, 404);
+    // Exact match on the name — no path is built from it, so there is nothing to
+    // traverse.
+    const asset = getDbAsset(row.id, name);
+    if (!asset) return c.json({ error: "not found" }, 404);
+
+    const etag = `"${asset.sha256}"`;
+    if (c.req.header("if-none-match") === etag) return c.body(null, 304);
+
+    // RFC 5987 encoding on the filename so a crafted name cannot inject a header.
+    const encoded = encodeURIComponent(asset.name);
+    return c.body(new Uint8Array(asset.data), 200, {
+        "Content-Type": asset.contentType,
+        "Content-Length": String(asset.size),
+        "Content-Disposition": `inline; filename*=UTF-8''${encoded}`,
+        // The type was sniffed from the bytes, but nosniff keeps the browser
+        // from second-guessing it, and the CSP neuters anything that is not
+        // actually an image.
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox",
+        "Cache-Control": "private, max-age=300",
+        ETag: etag,
+    });
 });
 
 // --- Status route (machine resources — admins only) ---
@@ -354,6 +430,17 @@ app.get("/api/me", async (c) => {
                   displayName: enrollment.enrollment.displayName,
               }
             : null,
+        // What this user may do in the authoring UI. Purely so the client can
+        // hide what it should not offer — every route enforces its own rules and
+        // never trusts these values coming back.
+        capabilities: {
+            canAuthor: canTeach(user),
+            canEditCompose: canTeach(user) && COMPOSE_EDITING_ENABLED,
+            // Saving past a lint error is the admin-only part, not the editing.
+            canOverrideComposeLint: isAdmin(user) && COMPOSE_EDITING_ENABLED,
+            composeEditingEnabled: COMPOSE_EDITING_ENABLED,
+            limits: LIMITS,
+        },
     });
 });
 
@@ -366,6 +453,35 @@ const TRUSTED_PROXY_HOPS = Math.max(
     Math.trunc(Number(process.env.TRUSTED_PROXY_HOPS ?? 1)) || 0,
 );
 
+// Proxies reached over a public address. Loopback and private addresses are
+// trusted with no configuration — the shipped nginx sits on this host — so this
+// is only for a proxy on a separate, publicly addressed machine.
+const TRUSTED_PROXY_ADDRS = new Set(
+    (process.env.TRUSTED_PROXY_ADDRS ?? "")
+        .split(",")
+        .map((addr) => addr.trim().toLowerCase())
+        .filter(Boolean),
+);
+
+// Whether the machine that opened this connection may be believed about
+// X-Forwarded-For. Node reports an IPv4 peer on a dual-stack socket in the
+// IPv4-mapped form (::ffff:127.0.0.1), so normalise before matching.
+function isTrustedPeer(address: string): boolean {
+    const addr = address.toLowerCase().replace(/^::ffff:/, "");
+    if (TRUSTED_PROXY_ADDRS.has(addr)) return true;
+    if (addr === "::1" || addr.startsWith("127.")) return true;
+    if (addr.startsWith("10.") || addr.startsWith("192.168.")) return true;
+    const twelve = /^172\.(\d{1,3})\./.exec(addr); // 172.16.0.0/12
+    if (twelve && Number(twelve[1]) >= 16 && Number(twelve[1]) <= 31) return true;
+    if (addr.startsWith("fc") || addr.startsWith("fd")) return true; // fc00::/7
+    return false;
+}
+
+// An operator whose proxy is neither local nor private has to be told why their
+// limits collapsed into one bucket. Throttled, because the trigger is a header
+// an untrusted client controls and must not be able to flood the log with.
+let lastForwardedWarnAt = 0;
+
 // Client identity for rate limiting.
 //
 // X-Forwarded-For is append-only and attacker-controlled on the LEFT: a client
@@ -374,9 +490,27 @@ const TRUSTED_PROXY_HOPS = Math.max(
 // position per proxy we sit behind. Reading the leftmost entry — as this used to
 // — let anyone reset their own rate-limit bucket by rotating the header, which
 // defeated the invite-code brute-force limiter entirely.
+//
+// Counting from the right is only sound if a proxy of ours appended the entry we
+// land on. TRUSTED_PROXY_HOPS alone cannot establish that: it defaults to 1, the
+// packaged env file ships it commented out, and a deployment that exposes this
+// server directly therefore counted one hop into a header written entirely by
+// the caller — handing every client its own bucket, which is the same bypass
+// again. So the header is read only when the peer is one we would proxy from.
 function clientKey(c: Context): string {
     const socketAddress = getConnInfo(c).remote.address ?? "unknown";
     if (TRUSTED_PROXY_HOPS === 0) return socketAddress;
+
+    if (!isTrustedPeer(socketAddress)) {
+        if (c.req.header("x-forwarded-for") && Date.now() - lastForwardedWarnAt > 60_000) {
+            lastForwardedWarnAt = Date.now();
+            logger.warn(
+                { peer: socketAddress },
+                "ignoring X-Forwarded-For from an untrusted peer — set TRUSTED_PROXY_HOPS=0 if nothing proxies to this server, or add the proxy to TRUSTED_PROXY_ADDRS",
+            );
+        }
+        return socketAddress;
+    }
 
     const hops =
         c.req
@@ -998,6 +1132,12 @@ app.post("/api/sessions", async (c) => {
 
     sessionLog.info({ slug, userId: user.id, launchId }, "POST /api/sessions");
 
+    // An unpublished tutorial is only launchable by staff — which is exactly how
+    // they test one before publishing it.
+    if (isDraftTutorial(slug) && !canTeach(user)) {
+        return c.json({ error: "Tutorial not available" }, 403);
+    }
+
     // Class students may only launch tutorials in their active class (and the
     // launch is tracked). Registered users/teachers/admins can launch anything.
     let ownerClassId: string | undefined;
@@ -1356,6 +1496,9 @@ function startServer() {
         idleSweep().catch((err) => logger.error({ err }, "idle sweep failed"));
     }, IDLE_SWEEP_INTERVAL_MS);
 
+    // Drop authoring peers whose tab closed without saying goodbye.
+    const presenceSweepTimer = startPresenceSweeper();
+
     // WebSocket heartbeat. Now that execs outlive their socket, a dead-but-undetected
     // client would otherwise hold the session's refCount above zero forever and the
     // idle sweep would never pause it (sessions.ts skips refCount > 0). TCP alone can
@@ -1427,6 +1570,7 @@ function startServer() {
         logger.info("Shutting down...");
         clearInterval(classSweepTimer);
         clearInterval(idleSweepTimer);
+        clearInterval(presenceSweepTimer);
         clearInterval(wsHeartbeatTimer);
 
         // Terminate live terminal sockets. wss.close() only stops accepting NEW
@@ -1465,6 +1609,41 @@ function runMigrations(): void {
     logger.info({ migrationsFolder }, "migrations applied");
 }
 
+// `demoer import-content`: copy tutorials from CONTENT_DIR into the database so
+// they can be edited in the app. Deliberately a separate command rather than
+// part of `migrate` — migrate runs from ExecStartPre on every restart, where
+// walking a content tree (one of the shipped examples is 137 MB) and silently
+// overwriting in-app edits would both be surprises.
+function runImportContent(argv: string[]): number {
+    let opts;
+    try {
+        opts = parseImportArgs(argv);
+    } catch (err) {
+        console.error(`${(err as Error).message}
+
+Usage: demoer import-content [--slug <slug>] [--dry-run] [--overwrite] [--publish]`);
+        return 2;
+    }
+    const results = importContent(opts);
+    console.log(formatImportResults(results, opts));
+    return results.some((r) => r.action === "failed") ? 1 : 0;
+}
+
+// Tell the operator that content exists which the app cannot edit yet. Silent
+// when there is nothing to say.
+function warnAboutUnimportedContent(): void {
+    try {
+        const slugs = listUnimportedSlugs();
+        if (slugs.length === 0) return;
+        logger.info(
+            { slugs, count: slugs.length },
+            `${slugs.length} tutorial(s) on disk are not in the database — run 'demoer import-content' to edit them in the browser`,
+        );
+    } catch (err) {
+        logger.warn({ err }, "could not scan the content directory");
+    }
+}
+
 // Boot sequence. Split out of module top-level because the packaged single
 // executable bundles this file as CommonJS, where top-level await is illegal.
 async function main(): Promise<void> {
@@ -1473,6 +1652,22 @@ async function main(): Promise<void> {
         runMigrations();
         return;
     }
+
+    // `demoer import-content`: import and exit without starting the server.
+    if (process.argv[2] === "import-content") {
+        process.exitCode = runImportContent(process.argv.slice(3));
+        return;
+    }
+
+    // Opt-in import for deployments with no interactive step (the Docker image).
+    // Never overwrites: an operator's in-app edits outrank whatever is on disk.
+    if (process.env.DEMOER_AUTO_IMPORT_CONTENT === "true") {
+        const results = importContent({});
+        const n = results.filter((r) => r.action === "imported").length;
+        if (n > 0) logger.info({ count: n }, "auto-imported tutorials from the content directory");
+    }
+
+    warnAboutUnimportedContent();
 
     // Rehydrate durable sessions from the DB and reconcile against Docker (rebuild
     // in-memory runtimes, keep paused/stopped containers, reap true orphans) before

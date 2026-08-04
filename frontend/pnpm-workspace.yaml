@@ -1,3 +1,16 @@
 allowBuilds:
   esbuild: true
   msw: false
+
+# CodeMirror resolves extensions with instanceof checks against classes from
+# @codemirror/state. Two copies in the tree break every extension with
+# "Unrecognized extension value in extension set", even though both are
+# individually valid. @uiw/react-codemirror brings its own transitive copies, so
+# declaring these as direct dependencies produced a second set; these overrides
+# collapse them to one. Keep them until @uiw/react-codemirror is dropped.
+overrides:
+  "@codemirror/state": "6.7.1"
+  "@codemirror/view": "6.43.7"
+  "@codemirror/language": "6.12.4"
+  "@codemirror/lint": "6.9.7"
+  "@codemirror/autocomplete": "6.20.3"

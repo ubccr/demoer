@@ -9,12 +9,18 @@ const API_BASE = "/api"
 export class ApiError extends Error {
   readonly status: number
   readonly serverMessage: string | null
+  // The parsed error body, or null when the response wasn't JSON. Structured
+  // failures carry more than a message — a 409 from the authoring API includes
+  // the current revision and document so the conflict UI can resolve without a
+  // second round trip.
+  readonly body: unknown
 
-  constructor(path: string, res: Response, serverMessage: string | null) {
+  constructor(path: string, res: Response, serverMessage: string | null, body: unknown) {
     super(`API ${path}: ${res.status} ${res.statusText}`)
     this.name = "ApiError"
     this.status = res.status
     this.serverMessage = serverMessage
+    this.body = body
   }
 }
 
@@ -31,7 +37,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       body && typeof body === "object"
         ? ((body as Record<string, unknown>).error ?? (body as Record<string, unknown>).message)
         : null
-    throw new ApiError(path, res, typeof message === "string" ? message : null)
+    throw new ApiError(path, res, typeof message === "string" ? message : null, body)
   }
   return res.json()
 }

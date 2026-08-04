@@ -491,6 +491,19 @@ export async function findUserSessionForSlug(
   }
 }
 
+/**
+ * How many live sessions are running this tutorial.
+ *
+ * Saving a compose file does not disturb them — their containers were created
+ * from the previous definition and keep running until reset — so the editor
+ * uses this to say how many learners are still on the old version.
+ */
+export function countLiveSessionsForSlug(slug: string): number {
+  let n = 0
+  for (const rt of sessions.values()) if (rt.slug === slug) n++
+  return n
+}
+
 export function getSession(sessionId: string): PendingSession | undefined {
   return sessions.get(sessionId)
 }

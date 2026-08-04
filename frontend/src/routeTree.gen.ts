@@ -16,8 +16,10 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TutorialsIndexRouteImport } from './routes/tutorials/index'
 import { Route as ClassesIndexRouteImport } from './routes/classes/index'
+import { Route as AuthoringIndexRouteImport } from './routes/authoring/index'
 import { Route as TutorialsSlugRouteImport } from './routes/tutorials/$slug'
 import { Route as ClassesIdRouteImport } from './routes/classes/$id'
+import { Route as AuthoringSlugRouteImport } from './routes/authoring/$slug'
 
 const StatusRoute = StatusRouteImport.update({
   id: '/status',
@@ -54,6 +56,11 @@ const ClassesIndexRoute = ClassesIndexRouteImport.update({
   path: '/classes/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthoringIndexRoute = AuthoringIndexRouteImport.update({
+  id: '/authoring/',
+  path: '/authoring/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TutorialsSlugRoute = TutorialsSlugRouteImport.update({
   id: '/tutorials/$slug',
   path: '/tutorials/$slug',
@@ -64,6 +71,11 @@ const ClassesIdRoute = ClassesIdRouteImport.update({
   path: '/classes/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthoringSlugRoute = AuthoringSlugRouteImport.update({
+  id: '/authoring/$slug',
+  path: '/authoring/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -71,8 +83,10 @@ export interface FileRoutesByFullPath {
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
+  '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
   '/tutorials/$slug': typeof TutorialsSlugRoute
+  '/authoring/': typeof AuthoringIndexRoute
   '/classes/': typeof ClassesIndexRoute
   '/tutorials/': typeof TutorialsIndexRoute
 }
@@ -82,8 +96,10 @@ export interface FileRoutesByTo {
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
+  '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
   '/tutorials/$slug': typeof TutorialsSlugRoute
+  '/authoring': typeof AuthoringIndexRoute
   '/classes': typeof ClassesIndexRoute
   '/tutorials': typeof TutorialsIndexRoute
 }
@@ -94,8 +110,10 @@ export interface FileRoutesById {
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
   '/status': typeof StatusRoute
+  '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
   '/tutorials/$slug': typeof TutorialsSlugRoute
+  '/authoring/': typeof AuthoringIndexRoute
   '/classes/': typeof ClassesIndexRoute
   '/tutorials/': typeof TutorialsIndexRoute
 }
@@ -107,8 +125,10 @@ export interface FileRouteTypes {
     | '/events'
     | '/login'
     | '/status'
+    | '/authoring/$slug'
     | '/classes/$id'
     | '/tutorials/$slug'
+    | '/authoring/'
     | '/classes/'
     | '/tutorials/'
   fileRoutesByTo: FileRoutesByTo
@@ -118,8 +138,10 @@ export interface FileRouteTypes {
     | '/events'
     | '/login'
     | '/status'
+    | '/authoring/$slug'
     | '/classes/$id'
     | '/tutorials/$slug'
+    | '/authoring'
     | '/classes'
     | '/tutorials'
   id:
@@ -129,8 +151,10 @@ export interface FileRouteTypes {
     | '/events'
     | '/login'
     | '/status'
+    | '/authoring/$slug'
     | '/classes/$id'
     | '/tutorials/$slug'
+    | '/authoring/'
     | '/classes/'
     | '/tutorials/'
   fileRoutesById: FileRoutesById
@@ -141,8 +165,10 @@ export interface RootRouteChildren {
   EventsRoute: typeof EventsRoute
   LoginRoute: typeof LoginRoute
   StatusRoute: typeof StatusRoute
+  AuthoringSlugRoute: typeof AuthoringSlugRoute
   ClassesIdRoute: typeof ClassesIdRoute
   TutorialsSlugRoute: typeof TutorialsSlugRoute
+  AuthoringIndexRoute: typeof AuthoringIndexRoute
   ClassesIndexRoute: typeof ClassesIndexRoute
   TutorialsIndexRoute: typeof TutorialsIndexRoute
 }
@@ -198,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ClassesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/authoring/': {
+      id: '/authoring/'
+      path: '/authoring'
+      fullPath: '/authoring/'
+      preLoaderRoute: typeof AuthoringIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tutorials/$slug': {
       id: '/tutorials/$slug'
       path: '/tutorials/$slug'
@@ -212,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ClassesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/authoring/$slug': {
+      id: '/authoring/$slug'
+      path: '/authoring/$slug'
+      fullPath: '/authoring/$slug'
+      preLoaderRoute: typeof AuthoringSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -221,8 +261,10 @@ const rootRouteChildren: RootRouteChildren = {
   EventsRoute: EventsRoute,
   LoginRoute: LoginRoute,
   StatusRoute: StatusRoute,
+  AuthoringSlugRoute: AuthoringSlugRoute,
   ClassesIdRoute: ClassesIdRoute,
   TutorialsSlugRoute: TutorialsSlugRoute,
+  AuthoringIndexRoute: AuthoringIndexRoute,
   ClassesIndexRoute: ClassesIndexRoute,
   TutorialsIndexRoute: TutorialsIndexRoute,
 }

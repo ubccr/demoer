@@ -59,6 +59,7 @@ import {
   ListIcon,
   BookOpenIcon,
   GraduationCapIcon,
+  PencilRulerIcon,
   LogOutIcon,
   ShieldIcon,
   SunIcon,
@@ -380,6 +381,16 @@ export function AppSidebar() {
                   >
                     <GraduationCapIcon className="size-4" />
                     <span>Classes</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={currentPath.startsWith("/authoring")}
+                    tooltip="Tutorials"
+                    render={<Link to="/authoring" />}
+                  >
+                    <PencilRulerIcon className="size-4" />
+                    <span>Tutorials</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>

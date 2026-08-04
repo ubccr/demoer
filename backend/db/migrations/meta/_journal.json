@@ -57,6 +57,20 @@
       "when": 1785417651848,
       "tag": "0007_nebulous_sasquatch",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1785425682841,
+      "tag": "0008_familiar_boomerang",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1785802965003,
+      "tag": "0009_little_white_tiger",
+      "breakpoints": true
     }
   ]
 }

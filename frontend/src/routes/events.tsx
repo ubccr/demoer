@@ -42,6 +42,12 @@ import {
   SquareIcon,
   RotateCcwIcon,
   Trash2Icon,
+  FilePlusIcon,
+  PencilIcon,
+  GlobeIcon,
+  EyeOffIcon,
+  ContainerIcon,
+  ImagePlusIcon,
 } from "lucide-react";
 
 export const Route = createFileRoute("/events")({
@@ -100,6 +106,43 @@ const EVENT_META: Record<
     label: "Deleted",
     icon: <Trash2Icon className="size-3" />,
     className: "text-destructive",
+  },
+  // Authoring. These describe edits to a tutorial's definition rather than a
+  // learner running one, so they use a distinct violet tone.
+  "tutorial.create": {
+    label: "Tutorial created",
+    icon: <FilePlusIcon className="size-3" />,
+    className: "text-violet-500",
+  },
+  "tutorial.update": {
+    label: "Tutorial edited",
+    icon: <PencilIcon className="size-3" />,
+    className: "text-violet-500",
+  },
+  "tutorial.publish": {
+    label: "Published",
+    icon: <GlobeIcon className="size-3" />,
+    className: "text-violet-500",
+  },
+  "tutorial.unpublish": {
+    label: "Unpublished",
+    icon: <EyeOffIcon className="size-3" />,
+    className: "text-muted-foreground",
+  },
+  "compose.save": {
+    label: "Compose saved",
+    icon: <ContainerIcon className="size-3" />,
+    className: "text-violet-500",
+  },
+  "asset.upload": {
+    label: "Image added",
+    icon: <ImagePlusIcon className="size-3" />,
+    className: "text-violet-500",
+  },
+  "asset.delete": {
+    label: "Image removed",
+    icon: <Trash2Icon className="size-3" />,
+    className: "text-muted-foreground",
   },
 };
 

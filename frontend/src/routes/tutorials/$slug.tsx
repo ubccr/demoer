@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ComponentPropsWithoutRef } from "react";
 import {
   createFileRoute,
   Link,
@@ -9,10 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { toast } from "sonner";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { remarkAlert } from "remark-github-blockquote-alert";
-import rehypeExternalLinks from "rehype-external-links";
+import { MarkdownView } from "@/components/MarkdownView";
 import { Terminal } from "@/components/Terminal";
 import type { TerminalConnState } from "@/components/Terminal";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -53,8 +49,6 @@ import {
   BookOpenIcon,
   Columns2Icon,
   Rows2Icon,
-  CopyIcon,
-  CheckIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
@@ -66,47 +60,6 @@ const searchSchema = z.object({
 });
 
 type SearchParams = z.infer<typeof searchSchema>;
-
-// Fenced code blocks render as <pre><code>…</code></pre>; this wraps the <pre> with
-// a hover-revealed copy button that grabs the rendered text straight from the DOM.
-function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<"pre">) {
-  const preRef = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    const text = preRef.current?.textContent ?? "";
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard can reject (insecure context / denied permission); ignore.
-    }
-  }
-
-  return (
-    <div className="group relative">
-      <pre ref={preRef} {...props}>
-        {children}
-      </pre>
-      <Button
-        type="button"
-        size="icon"
-        variant="secondary"
-        onClick={copy}
-        aria-label={copied ? "Copied" : "Copy code"}
-        title={copied ? "Copied" : "Copy code"}
-        className="absolute right-2 top-2 size-7 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
-      >
-        {copied ? (
-          <CheckIcon className="size-3.5" />
-        ) : (
-          <CopyIcon className="size-3.5" />
-        )}
-      </Button>
-    </div>
-  );
-}
 
 export const Route = createFileRoute("/tutorials/$slug")({
   validateSearch: searchSchema,
@@ -745,23 +698,7 @@ function TutorialPage() {
         >
           <div className="flex h-full flex-col overflow-hidden">
             <div ref={pageScrollRef} className="flex-1 min-h-0 overflow-y-auto p-6">
-              <article className="prose prose-sm dark:prose-invert max-w-none">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm, remarkAlert]}
-                  rehypePlugins={[
-                    // Open external links in a new tab; in-page anchors and
-                    // footnotes are left as same-tab. rel guards against
-                    // reverse-tabnabbing / referrer leakage.
-                    [
-                      rehypeExternalLinks,
-                      { target: "_blank", rel: ["noopener", "noreferrer"] },
-                    ],
-                  ]}
-                  components={{ pre: CodeBlock }}
-                >
-                  {pageContent}
-                </ReactMarkdown>
-              </article>
+              <MarkdownView slug={tutorial.slug}>{pageContent}</MarkdownView>
             </div>
 
             {totalPages > 1 && (
