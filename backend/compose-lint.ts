@@ -46,6 +46,27 @@ function str(v: unknown): string {
 const HOST_NAMESPACE_KEYS = ["pid", "ipc", "uts", "cgroup"] as const;
 
 /**
+ * The capabilities Docker grants every container that no tutorial needs.
+ *
+ * Docker's default set has fourteen. Ten of them let a process act as root
+ * inside its own container, which is what an image that starts sshd or drops
+ * privileges with gosu needs. These four reach further:
+ *
+ * - NET_RAW  — raw and packet sockets. Sessions share a bridge network, so this
+ *              is one learner spoofing ARP or DNS at another. The most valuable
+ *              of the four, and the least obvious, because it is on by default.
+ * - MKNOD    — create device nodes. Half of a host-disk escape, and no tutorial
+ *              workload makes devices.
+ * - SETFCAP  — set file capabilities. On a shared writable mount this plants a
+ *              binary that carries privilege of its own.
+ * - FSETID   — keep setuid and setgid bits through chmod and chown of a file
+ *              you do not own. It exists to keep a setuid binary alive.
+ *
+ * Dropping these four costs an author nothing: no image needs them to start.
+ */
+const MUST_DROP_CAPS = ["NET_RAW", "MKNOD", "SETFCAP", "FSETID"] as const;
+
+/**
  * Host port `0` asks Docker to choose, exactly as an empty host port does, so it
  * is not a fixed port. The authoring guide documented `"0:PORT"` for years, and
  * shipped tutorials use it, so calling it fixed would be both wrong and a block
@@ -348,14 +369,21 @@ function lintService(name: string, svc: unknown, out: LintFinding[]): boolean {
 
   const capDrop = asArray(svc.cap_drop).map((c) => str(c).toUpperCase());
   if (!capDrop.includes("ALL")) {
-    out.push({
-      id: "missing-cap-drop-all",
-      severity: "warning",
-      path: base,
-      message:
-        "Add cap_drop: [ALL], then add back only the capabilities the tutorial needs.",
-      doc: "3",
-    });
+    // `cap_drop: [ALL]` is the stronger setting, and it satisfies this rule. But
+    // it is not what the rule asks for: dropping everything makes the author
+    // find out, one failed start at a time, which of the fourteen their image
+    // needs back. The danger is in four of the fourteen, so name those four and
+    // leave the rest alone. See MUST_DROP_CAPS.
+    const missing = MUST_DROP_CAPS.filter((cap) => !capDrop.includes(cap));
+    if (missing.length > 0) {
+      out.push({
+        id: "missing-cap-drop",
+        severity: "warning",
+        path: base,
+        message: `Docker gives every container ${missing.join(", ")}. Add cap_drop: [${missing.join(", ")}].`,
+        doc: "3",
+      });
+    }
   }
 
   const securityOpt = asArray(svc.security_opt).map((s) => str(s));

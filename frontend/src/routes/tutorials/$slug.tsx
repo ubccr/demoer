@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { MarkdownView } from "@/components/MarkdownView";
 import { Terminal } from "@/components/Terminal";
 import type { TerminalConnState } from "@/components/Terminal";
+import { SessionHealth } from "@/components/SessionHealth";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   ResizablePanelGroup,
@@ -626,9 +627,14 @@ function TutorialPage() {
       ? "open"
       : conns.includes("connecting")
         ? "connecting"
-        : conns.length > 0
-          ? "closed"
-          : undefined;
+        : // Ranked under the live states on purpose: with one shell working and
+          // another on a crashed service, the working one is what this label
+          // describes, and the health indicator beside it names the casualty.
+          conns.includes("dead")
+          ? "dead"
+          : conns.length > 0
+            ? "closed"
+            : undefined;
   const startedSuspended =
     launch.status === "ready" &&
     !!launch.sessionStatus &&
@@ -642,6 +648,9 @@ function TutorialPage() {
   } else if (connState === "reconnecting") {
     connLabel = "Reconnecting…";
     connTone = "text-amber-500";
+  } else if (connState === "dead") {
+    connLabel = "Container stopped";
+    connTone = "text-destructive";
   } else if (connState === "closed") {
     connLabel = "Disconnected";
     connTone = "text-destructive";
@@ -734,9 +743,22 @@ function TutorialPage() {
         <ResizablePanel id="terminal" defaultSize={60} minSize={30}>
           <div className="flex h-full flex-col p-2">
             <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
-              <span className={`text-xs ${connTone}`}>
-                {launch.status === "ready" ? connLabel : ""}
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`text-xs ${connTone}`}>
+                  {launch.status === "ready" ? connLabel : ""}
+                </span>
+                {/* The terminal's socket and the session's containers are not
+                    the same thing: a service with demoer.exec "false" has no
+                    terminal to report, and a crashed container leaves the
+                    connection label describing whichever service still has a
+                    shell. */}
+                {launch.status === "ready" && (
+                  <>
+                    <span className="text-xs text-muted-foreground">·</span>
+                    <SessionHealth sessionId={launch.sessionId} />
+                  </>
+                )}
+              </div>
               <div className="flex items-center gap-1">
                 <Button
                   variant="ghost"

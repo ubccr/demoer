@@ -36,6 +36,29 @@ export interface SessionResponse { sessionId: string; services: string[]; primar
 export interface SessionInfoResponse { services: string[]; primary: string; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig; status: SessionStatusValue }
 export interface MineSessionResponse { id: string; slug: string; status: SessionStatusValue; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig }
 
+/**
+ * WebSocket close code for "the container behind this terminal is not running".
+ *
+ * In the application range (4000-4999) and deliberately distinct from 1011: 1011
+ * means a transient failure the client should retry, and this is the opposite —
+ * retrying cannot help until somebody fixes the compose file. The close reason
+ * carries the text shown in the terminal.
+ *
+ * Mirrored in frontend/src/types.ts, which is how every other API shape in this
+ * codebase crosses the boundary.
+ */
+export const WS_CONTAINER_DEAD = 4004
+
+// The aggregate a learner sees next to their terminal. "suspended" is separate
+// from "down" because demoer pauses a session's containers on purpose when it
+// idles out — reporting an intended pause in red would train people to ignore
+// the indicator.
+export type SessionHealth = "healthy" | "degraded" | "suspended" | "down" | "unknown"
+// No container id: this is the learner-facing shape, and an id is only useful to
+// somebody who can already reach the Docker socket.
+export interface SessionContainerInfo { service: string; state: string; status: string }
+export interface SessionContainersResponse { health: SessionHealth; containers: SessionContainerInfo[] }
+
 // --- Docker types ---
 export interface ExecHandle { execId: string; socket: Duplex }
 

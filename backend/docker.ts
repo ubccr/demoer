@@ -2,7 +2,7 @@ import Docker from "dockerode";
 import { Duplex, Transform } from "node:stream";
 import * as compose from "docker-compose";
 import { dockerLog as log } from "./debug.js";
-import type { ExecHandle } from "./types.js";
+import type { ExecHandle, SessionHealth } from "./types.js";
 
 export type { ExecHandle };
 
@@ -308,6 +308,76 @@ export async function listDemoerSessionIds(): Promise<Set<string>> {
     if (project?.startsWith("demoer-")) ids.add(project.slice("demoer-".length));
   }
   return ids;
+}
+
+/**
+ * Per-service Docker state for one session, for the health indicator and for
+ * the terminal's refusal to attach to a container that is not running.
+ *
+ * One `listContainers` call rather than an inspect per service: this is polled
+ * while a tutorial page is open, by every learner at once. `State` and `Status`
+ * from the list are enough — `Status` already carries the exit code, which is
+ * the part an author needs when their entrypoint dies on a missing capability.
+ */
+export interface SessionContainerState {
+  service: string;
+  id: string;
+  /** Docker's state: running, exited, created, restarting, paused, dead. */
+  state: string;
+  /** Docker's human summary, e.g. "Exited (1) 2 minutes ago". */
+  status: string;
+}
+
+export async function getSessionContainerStates(
+  sessionId: string,
+): Promise<SessionContainerState[]> {
+  const projectName = `demoer-${sessionId}`;
+  const containers = await docker.listContainers({
+    all: true,
+    filters: { label: [`com.docker.compose.project=${projectName}`] },
+  });
+  const out: SessionContainerState[] = [];
+  for (const container of containers) {
+    const service = container.Labels?.["com.docker.compose.service"];
+    if (!service || !container.Id) continue;
+    out.push({
+      service,
+      id: container.Id,
+      state: container.State ?? "unknown",
+      status: container.Status ?? "",
+    });
+  }
+  out.sort((a, b) => a.service.localeCompare(b.service));
+  return out;
+}
+
+/**
+ * Roll the per-container states up into the one word the learner sees.
+ *
+ * "restarting" counts as not running: a container in a crash loop comes back
+ * every few seconds, and calling that healthy is how the current UI hides a
+ * broken entrypoint.
+ */
+export function summariseHealth(
+  containers: SessionContainerState[],
+): SessionHealth {
+  if (containers.length === 0) return "unknown";
+  const running = containers.filter((c) => c.state === "running");
+  if (running.length === containers.length) return "healthy";
+  if (running.length > 0) return "degraded";
+  // Nothing running. A paused session is suspended, not broken.
+  return containers.some((c) => c.state === "paused") ? "suspended" : "down";
+}
+
+/** Whether one container can be exec'd into right now. */
+export async function isContainerRunning(id: string): Promise<boolean> {
+  try {
+    const st = await getContainerState(id);
+    return st.running && !st.paused;
+  } catch {
+    // Gone from Docker entirely. Not running, and not a transient failure.
+    return false;
+  }
 }
 
 // --- Suspend / resume lifecycle (pause/unpause, stop/start) ---

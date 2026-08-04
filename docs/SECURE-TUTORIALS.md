@@ -101,13 +101,16 @@ services.shell: can't set distinct values on 'mem_limit' and
 
 ## 3. Remove privileges
 
-**Rule: drop all capabilities, then add back only what the tutorial needs.**
+**Rule: drop the four capabilities that Docker gives you and no tutorial needs.**
 
 ```yaml
 services:
   shell:
     cap_drop:
-      - ALL
+      - NET_RAW
+      - MKNOD
+      - SETFCAP
+      - FSETID
     security_opt:
       - no-new-privileges:true
 ```
@@ -115,15 +118,109 @@ services:
 `no-new-privileges` stops a `setuid` program in the image from giving the learner
 more rights than the container has.
 
-If the tutorial teaches a task that needs one capability, add that one capability.
-Do not add `ALL`:
+### 3.1 Why these four
+
+A capability is one part of the power of root. Docker gives every container
+fourteen of them. It does not give the other twenty-some.
+
+Ten of the fourteen let a process act as root **inside its own container**. An
+image that starts `sshd`, or that changes to a service account with `gosu`, needs
+them to start at all. They keep the learner in the container.
+
+These four reach out of the container, or reach the other learners:
+
+| Capability | What a learner does with it |
+|---|---|
+| `NET_RAW` | Opens raw and packet sockets. All sessions share a bridge network, so one learner sends false ARP or DNS answers to another learner, and reads their traffic. |
+| `MKNOD` | Makes device files. This is one half of a method to read the disk of the host. |
+| `SETFCAP` | Puts capabilities on a file. On a shared writable mount, this leaves a program that has privilege of its own. |
+| `FSETID` | Keeps the `setuid` bit when you change the mode or the owner of a file that belongs to a different user. Its only use is to keep a `setuid` program alive. |
+
+No image needs these four to start. Remove them from every service. This costs
+you nothing, and `NET_RAW` alone is the difference between one bad learner and
+all of the learners.
+
+### 3.2 The stronger form, and its cost
+
+`cap_drop: [ALL]` is stronger. It removes all fourteen.
+
+But an image that needs some of the ten then fails to start, and it does not tell
+you which one is absent. It gives you a different error each time:
+
+```
+error: failed switching to 'munge': operation not permitted
+```
+
+That message is the absence of `SETUID` and `SETGID`. You find the next absent
+capability only after you correct this one.
+
+Use `cap_drop: [ALL]` when you know what the image does. Then add back the
+capabilities it uses:
 
 ```yaml
-    cap_drop:
-      - ALL
+    cap_drop: [ALL]
     cap_add:
-      - NET_ADMIN      # only for a networking tutorial
+      - SETUID            # change to a different user (gosu, su, sshd)
+      - SETGID            # the same, and set the group list
+      - CHOWN             # change the owner of a file
+      - DAC_OVERRIDE      # read or write a file that root does not own
+      - FOWNER            # change the mode of a file that root does not own
+      - NET_BIND_SERVICE  # listen on a port below 1024
+      - SYS_CHROOT        # sshd uses this to separate its privileges
+      - AUDIT_WRITE       # sshd and login write a record of the login
+      - KILL              # send a signal to a process of a different user
+      - SETPCAP           # remove capabilities from itself
 ```
+
+That list is the fourteen minus the four in section 3.1. It is the most a
+tutorial ever needs. Start below it and add only what fails.
+
+### 3.3 Capabilities you must not add
+
+`cap_add` puts back power that Docker removed. Some of these give the learner the
+host. Do not add them:
+
+| Capability | Result |
+|---|---|
+| `SYS_ADMIN` | Mounts file systems, which includes the methods that leave the container. It is equal to `privileged`. |
+| `SYS_MODULE` | Loads a kernel module. The learner then runs their own code in the kernel of the host. |
+| `SYS_RAWIO` | Reads and writes physical memory, and the ports of the hardware. The learner changes the kernel while it runs. |
+| `BPF`, `PERFMON` | Loads BPF programs. On many hosts this reads the memory of the kernel. |
+| `DAC_READ_SEARCH` | Reads any file, and opens a file by its handle. With a mount from the host, the learner reads the files of the host. |
+| `SYS_PTRACE` | Examines and changes the other processes in the container. It defeats a container that starts as root and then changes to a different user. |
+| `NET_ADMIN` | Changes the network of the container: the routes, the interfaces, and the rules. The learner reads and changes the traffic of the other learners. |
+| `SYSLOG` | Reads the message buffer of the kernel. This gives the addresses that an attack on the kernel needs. |
+| `SYS_TIME` | Sets the clock of the **host**. Docker does not separate the clock. Every session, and every certificate, is affected. |
+| `SYS_BOOT` | Stops the host. |
+| `SYS_RESOURCE` | Goes past the limits in section 2, which includes your memory limit and your process limit. |
+| `IPC_LOCK` | Locks memory that cannot be moved to disk, and goes past the memory limit. |
+| `SYS_NICE` | Takes the CPU from the other sessions. |
+| `AUDIT_CONTROL` | Turns off the audit record of the host. |
+| `LINUX_IMMUTABLE` | Removes the immutable flag from a file on a mount from the host. |
+
+A tutorial that teaches one of these subjects needs a machine of its own. It does
+not belong on a shared host.
+
+Two settings do the same damage and are easy to miss:
+`security_opt: [seccomp=unconfined]` opens approximately 300 system calls that
+Docker blocks, and `security_opt: [apparmor=unconfined]` removes the profile of
+the host. Use neither.
+
+### 3.4 A container that is not root needs none of this
+
+A capability has an effect only on a process that runs as root. A service that
+starts as a different user has no capabilities, whatever the compose file says:
+
+```yaml
+    user: "1000:1000"
+    cap_drop: [ALL]
+```
+
+Where the image permits it, this is a better control than a list of
+capabilities. Not all images permit it: an image that starts `sshd`, or that
+writes to a directory owned by root, must start as root.
+
+### 3.5 Settings that give away the host
 
 **Never use these settings.** Each one gives the learner the host:
 
@@ -296,9 +393,13 @@ services:
     cpus: "0.5"
     pids_limit: 128
 
-    # Privileges (section 3)
+    # Privileges (section 3). Add ALL to this list if you know which
+    # capabilities the image needs back; section 3.2 gives that list.
     cap_drop:
-      - ALL
+      - NET_RAW
+      - MKNOD
+      - SETFCAP
+      - FSETID
     security_opt:
       - no-new-privileges:true
 
@@ -322,7 +423,7 @@ services:
     mem_limit: 128m
     cpus: "0.25"
     pids_limit: 64
-    cap_drop: [ALL]
+    cap_drop: [NET_RAW, MKNOD, SETFCAP, FSETID]
     security_opt: [no-new-privileges:true]
     networks: [lesson]
     ports:
@@ -376,9 +477,12 @@ The errors are the ones that break the host or break a second learner:
 A file that has no services, or no service with a terminal, is an error as well.
 That tutorial would open with nothing in it.
 
-Everything else in this document is a warning: a missing memory limit, a missing
-`cap_drop`, an unpinned image, a writable bind mount, a value that looks like a
-credential.
+Everything else in this document is a warning: a missing memory limit, an
+unpinned image, a writable bind mount, a value that looks like a credential, and
+a service that keeps one of the four capabilities in section 3.1. The check names
+the capabilities that are still present, so the correction is a copy.
+
+The check does not read `cap_add`. Section 3.3 remains your work.
 
 Three limits of the check are important:
 
@@ -401,7 +505,9 @@ Check each item before you publish a tutorial:
 
 - [ ] Every service has `mem_limit`, `cpus`, and `pids_limit`, or the same three
       limits under `deploy.resources.limits`.
-- [ ] Every service has `cap_drop: [ALL]` and `no-new-privileges:true`.
+- [ ] Every service drops `NET_RAW`, `MKNOD`, `SETFCAP` and `FSETID`, or drops
+      `ALL`, and every service has `no-new-privileges:true`.
+- [ ] No service adds a capability from the table in section 3.3.
 - [ ] No service uses `privileged`, `pid: host`, `network_mode: host`, `ipc: host`,
       or `userns_mode: host`.
 - [ ] No mount of `/var/run/docker.sock` or of a host path outside the tutorial

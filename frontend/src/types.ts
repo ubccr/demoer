@@ -1,3 +1,28 @@
+/**
+ * WebSocket close code meaning the container behind a terminal is not running.
+ *
+ * Mirrors WS_CONTAINER_DEAD in backend/types.ts. Unlike 1011 this is terminal:
+ * retrying cannot help until the compose file is fixed, so the client stops and
+ * shows the close reason instead of backing off ten times in silence.
+ */
+export const WS_CONTAINER_DEAD = 4004
+
+/** Aggregate container state for a session. Mirrors backend/types.ts. */
+export type SessionHealth = "healthy" | "degraded" | "suspended" | "down" | "unknown"
+
+export interface SessionContainerInfo {
+  service: string
+  /** Docker's state: running, exited, created, restarting, paused, dead. */
+  state: string
+  /** Docker's human summary, e.g. "Exited (1) 2 minutes ago". */
+  status: string
+}
+
+export interface SessionContainersResponse {
+  health: SessionHealth
+  containers: SessionContainerInfo[]
+}
+
 export interface TutorialPage {
   page: number
   content: string

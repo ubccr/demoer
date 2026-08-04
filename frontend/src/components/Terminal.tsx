@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import Color from "colorjs.io";
+import { WS_CONTAINER_DEAD } from "@/types";
 import { useTheme } from "./theme-provider";
 
 export type TerminalConnState =
@@ -13,6 +14,10 @@ export type TerminalConnState =
   // The backend ended this terminal on purpose — the shell exited, or it was
   // closed from elsewhere (another browser tab, a session teardown). Terminal.
   | "ended"
+  // The container this terminal attaches to is not running: it exited, or it is
+  // in a crash loop. Terminal, and the author's problem rather than the
+  // network's — a compose file that is missing a capability lands here.
+  | "dead"
   // Gave up reconnecting after repeated failures. The shell may well still be
   // alive on the server; only this client stopped trying.
   | "closed";
@@ -160,6 +165,11 @@ export function Terminal({
     let ws: WebSocket | null = null;
     let attempts = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    // Set once the server reports the container is down. It stays down until the
+    // session is reset, which remounts this component — so nothing here should
+    // reconnect, least of all the visibility and online handlers, which would
+    // otherwise wipe the message the moment the learner switched tabs.
+    let dead = false;
 
     // Fit to the container and tell the PTY the new size. The column count
     // depends on the measured character width, so this must run with the real
@@ -263,6 +273,21 @@ export function Terminal({
         // A socket dropped mid-replay never sends its end frame; without this
         // the terminal would stay muted for good.
         replaying = false;
+        // The container is gone or never came up. Retrying is pointless — it
+        // stays down until someone fixes the compose file and restarts the
+        // session — so say what happened, in the terminal, where the learner is
+        // already looking. Without this the only symptom is a socket that fails
+        // to upgrade ten times and then stops with no message at all.
+        if (e.code === WS_CONTAINER_DEAD) {
+          dead = true;
+          term.write(
+            `\r\n\x1b[1;31m${e.reason || "This container is not running."}\x1b[0m\r\n` +
+              `\x1b[2mIt exited instead of starting up. Check the compose file for this\r\n` +
+              `service, then reset the tutorial to try again.\x1b[0m\r\n`,
+          );
+          onStatusRef.current?.("dead");
+          return;
+        }
         // 1000 means the backend ended this terminal on purpose — the shell
         // exited, it was closed from another tab, or there was nothing to attach
         // to. Anything else (1006 abnormal, 1011 attach failure, a reaped
@@ -314,7 +339,7 @@ export function Terminal({
     // than the backoff clock — retry immediately instead of waiting it out.
     const retryNow = () => {
       // `started` gates the first attach on a measurable size; don't jump it.
-      if (disposed || !started || ws || !navigator.onLine) return;
+      if (disposed || dead || !started || ws || !navigator.onLine) return;
       if (attempts >= RECONNECT_MAX_ATTEMPTS) return;
       if (retryTimer) {
         clearTimeout(retryTimer);

@@ -180,10 +180,38 @@ describe("compose lint", () => {
   })
 
   describe("hardening warnings", () => {
-    it("warns when cap_drop: ALL is missing", () => {
+    it("warns when the dangerous default capabilities are not dropped", () => {
       const svc = hardened()
       delete (svc as Record<string, unknown>).cap_drop
-      expect(ids(lint(svc))).toEqual(["missing-cap-drop-all"])
+      const findings = lint(svc)
+      expect(ids(findings)).toEqual(["missing-cap-drop"])
+      // The author is told which ones, so the fix is a copy rather than a hunt.
+      expect(findings[0]?.message).toContain("NET_RAW, MKNOD, SETFCAP, FSETID")
+    })
+
+    it("accepts the four named capabilities in place of ALL", () => {
+      expect(
+        lint(hardened({ cap_drop: ["NET_RAW", "MKNOD", "SETFCAP", "FSETID"] })),
+      ).toEqual([])
+    })
+
+    // Lower case is what a copy from the Docker docs gives you.
+    it("matches capability names case-insensitively", () => {
+      expect(
+        lint(hardened({ cap_drop: ["net_raw", "mknod", "setfcap", "fsetid"] })),
+      ).toEqual([])
+    })
+
+    it("names only the capabilities still missing", () => {
+      const findings = lint(hardened({ cap_drop: ["NET_RAW", "MKNOD"] }))
+      expect(ids(findings)).toEqual(["missing-cap-drop"])
+      expect(findings[0]?.message).toContain("SETFCAP, FSETID")
+      expect(findings[0]?.message).not.toContain("NET_RAW")
+    })
+
+    // Dropping everything is stronger than the rule asks for, so it passes.
+    it("still accepts cap_drop: ALL", () => {
+      expect(lint(hardened({ cap_drop: ["ALL"] }))).toEqual([])
     })
 
     it("warns when no-new-privileges is missing", () => {

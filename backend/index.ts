@@ -17,6 +17,9 @@ import {
     resizeExec,
     composeUp,
     getSessionContainers,
+    getSessionContainerStates,
+    isContainerRunning,
+    summariseHealth,
     getContainerLogs,
     getDemoerContainerInfo,
 } from "./docker.js";
@@ -41,12 +44,14 @@ import {
     getSessionOwner,
     discoverExposedPorts,
 } from "./sessions.js";
+import { WS_CONTAINER_DEAD } from "./types.js";
 import type {
     PendingSession,
     ProxyConfig,
     SessionResponse,
     SessionInfoResponse,
     MineSessionResponse,
+    SessionContainersResponse,
 } from "./types.js";
 import {
     getOrCreateTerminal,
@@ -842,6 +847,38 @@ app.get("/api/sessions/:id", async (c) => {
     return c.json(response);
 });
 
+// Per-service container state for the health indicator beside the terminal.
+// Polled by the tutorial page, so it must stay cheap: one listContainers call,
+// no inspect per service, no stats.
+app.get("/api/sessions/:id/containers", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    const denied = await checkSessionAccess(user, id);
+    if (denied) return c.json({ error: denied.error }, denied.status);
+    try {
+        const states = await getSessionContainerStates(id);
+        const response: SessionContainersResponse = {
+            health: summariseHealth(states),
+            containers: states.map(({ service, state, status }) => ({
+                service,
+                state,
+                status,
+            })),
+        };
+        return c.json(response);
+    } catch (err) {
+        // Docker being unreachable is not the learner's problem to see as a
+        // broken page; the indicator renders "unknown" and stays quiet.
+        sessionLog.error({ err, id }, "GET /api/sessions/:id/containers FAILED");
+        const response: SessionContainersResponse = {
+            health: "unknown",
+            containers: [],
+        };
+        return c.json(response);
+    }
+});
+
 // Reset a session: destroy + recreate its containers (clears volumes).
 app.post("/api/sessions/:id/reset", async (c) => {
     const user = c.get("user");
@@ -1290,6 +1327,23 @@ app.get(
                     wsLog.error("No container ID found for service");
                     // 1000: nothing to attach to, so retrying can't help.
                     ws.close(1000, "no container");
+                    return;
+                }
+                // A container whose entrypoint died still has a container ID, so
+                // the attach below fails, closes 1011, and the client retries ten
+                // times over a minute and then gives up with no explanation. That
+                // is the whole visible symptom of a compose file that is missing a
+                // capability. Check first and say so instead: WS_CONTAINER_DEAD is
+                // terminal, and the client prints the reason into the terminal.
+                if (!(await isContainerRunning(target.containerId))) {
+                    wsLog.warn(
+                        { service: target.service, sessionId },
+                        "terminal target is not running",
+                    );
+                    ws.close(
+                        WS_CONTAINER_DEAD,
+                        `The "${target.service}" container is not running.`,
+                    );
                     return;
                 }
                 try {
