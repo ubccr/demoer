@@ -1,16 +1,4 @@
-/**
- * Image type detection for tutorial assets.
- *
- * The type is always derived from the bytes, never from the uploader's
- * Content-Type header or the filename extension — both are attacker-controlled,
- * and the result is echoed back in a Content-Type header when the asset is
- * served from the app's own origin.
- *
- * SVG is deliberately absent. It is active content: an SVG can carry <script>
- * and <foreignObject>, so serving one inline from this origin would be a stored
- * XSS primitive. If it is ever needed, it must be gated behind its own flag and
- * served as an attachment.
- */
+/** The type comes from the bytes: Content-Type and the extension are attacker-controlled. SVG is deliberately absent: it can carry <script>, so serving one from this origin would be stored XSS. */
 
 export const ALLOWED_ASSET_TYPES = [
   "image/png",
@@ -39,17 +27,13 @@ export function sniffAssetType(buf: Buffer): AllowedAssetType | null {
   return null
 }
 
-// An asset name reaches a URL path segment and a Content-Disposition header, so
-// it is kept to a conservative character set. Traversal is impossible by
-// construction (lookup is an exact match on the name, no path is built from it),
-// but ".." is rejected anyway so a name can never read as a path to a human.
+// Kept to a conservative set because the name reaches a URL path segment and a Content-Disposition header. ".." is rejected so a name never reads as a path.
 const ASSET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 export function isValidAssetName(name: string): boolean {
   return ASSET_NAME_RE.test(name) && !name.includes("..")
 }
 
-/** Reduce an arbitrary filename to a valid asset name, or null if nothing usable remains. */
 export function sanitizeAssetName(raw: string): string | null {
   // basename first: strips any directory component a client may have sent.
   const base = raw.split(/[\\/]/).pop() ?? ""

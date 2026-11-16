@@ -17,9 +17,7 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   theme: Theme;
-  // `theme` can be "system", which tells a consumer nothing about how the page
-  // actually looks. Components that must pick a concrete variant rather than a
-  // CSS class — the CodeMirror editor theme, for one — need this instead.
+  // `theme` can be "system"; consumers that need a concrete variant, such as the CodeMirror theme, use this.
   resolvedTheme: ResolvedTheme;
   setTheme: (theme: Theme) => void;
 };
@@ -61,8 +59,7 @@ export function ThemeProvider({
       return;
     }
 
-    // Under "system" the OS can flip while the tab is open, so track the query
-    // rather than reading it once.
+    // Under "system" the OS can flip while the tab is open, so track the query rather than reading it once.
     const mq = window.matchMedia(DARK_QUERY);
     const onChange = () => apply(mq.matches ? "dark" : "light");
     onChange();

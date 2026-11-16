@@ -119,7 +119,6 @@ function SessionRow({
   onDelete: (session: SessionStatus) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  // The container currently open in the inspect modal, plus which tab to show.
   const [inspect, setInspect] = useState<{
     container: ContainerStatus;
     tab: InspectTab;
@@ -134,9 +133,7 @@ function SessionRow({
   return (
     <div className="border-b border-border last:border-0">
       <div className="relative">
-        {/* Full-row overlay toggles the container detail. It sits behind the
-            content (which is pointer-events-none) so clicks pass through, except
-            for the delete action, which re-enables pointer events. */}
+        {/* Full-row overlay toggles the container detail. It sits behind the content (which is pointer-events-none) so clicks pass through, except for the delete action, which re-enables pointer events. */}
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}

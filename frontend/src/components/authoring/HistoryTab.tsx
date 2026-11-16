@@ -7,7 +7,6 @@ import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 import { FileTextIcon, ContainerIcon } from "lucide-react"
 
-/** Which document the history is being read for. */
 type DocRef = { kind: "compose" } | { kind: "page"; pageId: string }
 
 function docKey(doc: DocRef): string {
@@ -60,13 +59,7 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, key])
 
-  /**
-   * Show what a version changed, by diffing it against the one saved before it.
-   *
-   * Against its predecessor rather than against the current text: the question
-   * a history list answers is "what did this save do", and the newest entry is
-   * the current text, which would otherwise always diff against itself.
-   */
+  /** Diffed against its predecessor, not the current text: the newest entry is the current text. */
   const open = useCallback(
     async (rev: RevisionSummary) => {
       if (!list) return
@@ -95,7 +88,6 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
 
   return (
     <div className="flex h-full min-h-0">
-      {/* Which document */}
       <nav className="w-56 shrink-0 overflow-y-auto border-r border-border p-2">
         <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Document</p>
         <button
@@ -125,7 +117,6 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
         ))}
       </nav>
 
-      {/* Versions */}
       <div className="w-72 shrink-0 overflow-y-auto border-r border-border">
         {list === null ? (
           <div className="flex items-center justify-center p-6">
@@ -167,7 +158,6 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
         )}
       </div>
 
-      {/* The diff */}
       <div className="min-w-0 flex-1 overflow-auto">
         {selected === null ? (
           <p className="p-6 text-sm text-muted-foreground">

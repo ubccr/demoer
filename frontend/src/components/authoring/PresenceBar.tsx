@@ -6,10 +6,7 @@ function initials(name: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? "").join("") || "?"
 }
 
-/**
- * Avatar stack for the people on a document. Renders nothing when nobody else
- * is here, so the editor chrome stays quiet in the common single-author case.
- */
+/** Renders nothing when nobody else is here. */
 export function PresenceBar({
   peers,
   selfId,
@@ -31,8 +28,7 @@ export function PresenceBar({
             <TooltipTrigger
               render={
                 <span
-                  // Colour is derived from the user id server-side, so it is
-                  // stable across reconnects and consistent between viewers.
+                  // The server derives the colour from the user id.
                   style={{ backgroundColor: p.color }}
                   className="flex size-6 items-center justify-center rounded-full border-2 border-background text-[10px] font-medium text-white"
                   aria-label={p.name}

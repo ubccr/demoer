@@ -64,11 +64,7 @@ describe("HistoryTab", () => {
     expect(await screen.findByText(/The last 5 versions are kept/)).toBeInTheDocument()
   })
 
-  /**
-   * A version is diffed against the one saved before it, not against the
-   * current text — otherwise the newest entry, which *is* the current text,
-   * would always render an empty diff.
-   */
+  /** Diffed against the version before it, not the current text: the newest entry is the current text and would always diff empty. */
   it("diffs a version against its predecessor", async () => {
     const user = userEvent.setup()
     mockApi()

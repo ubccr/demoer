@@ -1,17 +1,7 @@
 import { inArray } from "drizzle-orm"
 import { db, schema } from "./db/index.js"
 
-// In-memory activity log. Records what users are doing across the app — joining,
-// launching tutorials, and the pause/stop/reset/delete lifecycle transitions —
-// as a flat, time-ordered stream for the admin events page. Deliberately NOT
-// persisted: it's an operational trace, cheap to lose on restart, and keeping it
-// out of the DB avoids write amplification on hot paths (every idle-sweep pause
-// would otherwise be a row insert).
-//
-// Recording is pure and dependency-free so any module can call it without an
-// import cycle. Name resolution is deferred to read time (getRecentEvents),
-// where the user table is joined once per request rather than stored per event
-// (names would go stale, and most events never get read).
+// In memory on purpose: persisting would add a row insert to hot paths such as every idle-sweep pause. Names are resolved at read time because stored names go stale.
 
 export type ActivityEventType =
   | "user.join"
@@ -33,7 +23,7 @@ export type ActivityEventType =
 
 export interface ActivityEvent {
   id: number
-  // Epoch milliseconds. The client renders both absolute and relative time.
+  // Epoch milliseconds.
   at: number
   type: ActivityEventType
   userId?: string
@@ -43,14 +33,12 @@ export interface ActivityEvent {
   detail?: string
 }
 
-// An event with the owning user resolved, as returned to the admin UI.
 export interface EnrichedEvent extends ActivityEvent {
   userName: string | null
   userRole: string | null
 }
 
-// Ring capacity. ~2k events comfortably covers a day of activity for a class-
-// sized deployment; older events fall off the front.
+// About a day of activity for a class-sized deployment.
 const MAX_EVENTS = 2000
 
 const events: ActivityEvent[] = []
@@ -61,8 +49,7 @@ export function recordEvent(e: Omit<ActivityEvent, "id" | "at">): void {
   if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS)
 }
 
-// Newest first, with owning-user name/role resolved in a single query. The
-// table on the client can re-sort freely; this is just a sensible default order.
+// Newest first.
 export async function getRecentEvents(): Promise<EnrichedEvent[]> {
   const ordered = events.slice().reverse()
 

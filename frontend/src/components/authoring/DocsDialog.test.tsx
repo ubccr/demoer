@@ -3,8 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { DocsDialog, slugifyHeading } from "./DocsDialog"
 
-// jsdom has no layout, so scrollIntoView is absent. Record the element it was
-// called on — that is exactly what the deep-link assertions need to check.
+// jsdom has no layout, so scrollIntoView is absent. Record the element it was called on — that is exactly what the deep-link assertions need to check.
 let scrolledTo: Element | null = null
 beforeAll(() => {
   Element.prototype.scrollIntoView = function () {
@@ -33,8 +32,7 @@ describe("DocsDialog", () => {
     expect(await screen.findByRole("heading", { name: "Writing in the browser" })).toBeInTheDocument()
   })
 
-  // The whole point of the dialog: a lint finding cites a section number, and
-  // the reader lands on the prose explaining that rule rather than at the top.
+  // A lint finding cites a section number, and the reader should land on that section.
   it("scrolls to a numbered section of the security guide", async () => {
     open({ doc: "secure-tutorials", section: "7" })
     await screen.findByRole("heading", { name: /Let Docker choose host ports/ })
@@ -60,8 +58,7 @@ describe("DocsDialog", () => {
     expect(screen.getByRole("button", { name: "Security" })).toHaveAttribute("aria-pressed", "true")
   })
 
-  // Both guides are bundled, so a cross-reference between them should stay in
-  // the app rather than opening github.com.
+  // Both guides are bundled, so a cross-reference between them should stay in the app rather than opening github.com.
   it("follows a cross-document link without leaving the dialog", async () => {
     const user = userEvent.setup()
     open()
@@ -70,8 +67,7 @@ describe("DocsDialog", () => {
     expect(await screen.findByRole("heading", { name: /The trust model/ })).toBeInTheDocument()
   })
 
-  // DESIGN.md and README.md are not bundled; a relative link to them would
-  // resolve against the SPA router and 404.
+  // DESIGN.md and README.md are not bundled; a relative link to them would resolve against the SPA router and 404.
   it("sends links to unbundled documents to the repository", async () => {
     open({ doc: "secure-tutorials" })
     const link = await screen.findByRole("link", { name: "DESIGN.md" })

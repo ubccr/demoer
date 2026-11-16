@@ -1,8 +1,7 @@
 import { createAccessControl } from "better-auth/plugins/access"
 import { defaultStatements, adminAc } from "better-auth/plugins/admin/access"
 
-// Mirrors backend/permissions.ts so the admin client types our custom roles
-// (teacher / student) for setRole and permission checks.
+// Mirrors backend/permissions.ts.
 export const ac = createAccessControl(defaultStatements)
 
 export const roles = {

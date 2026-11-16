@@ -28,8 +28,7 @@ describe("LintPanel", () => {
     ])
   })
 
-  // Colour alone would leave the level invisible to a screen reader, and
-  // indistinguishable for a reader who cannot separate red from amber.
+  // Colour alone would leave the level invisible to a screen reader, and indistinguishable for a reader who cannot separate red from amber.
   it("names the severity of every finding for assistive technology", () => {
     panel()
     expect(screen.getByText("Error:")).toBeInTheDocument()
@@ -50,8 +49,7 @@ describe("LintPanel", () => {
     expect(new Set([...container.querySelectorAll("li svg")].map((s) => s.innerHTML)).size).toBe(3)
   })
 
-  // Warnings block publishing, so a file with only warnings must not read as
-  // "nothing is wrong" in the header.
+  // Warnings block publishing, so a file with only warnings must not read as "nothing is wrong" in the header.
   it("counts warnings in the header as well as errors", () => {
     panel()
     expect(screen.getByText("1 error")).toBeInTheDocument()
@@ -65,8 +63,7 @@ describe("LintPanel", () => {
     expect(screen.queryByText(/warning/)).not.toBeInTheDocument()
   })
 
-  // The route header has a Help button that opens the same dialog, so a second
-  // entry point here was redundant. The per-finding citations remain.
+  // The route header's Help button opens the same dialog.
   it("has no guide button of its own, but keeps the per-finding citation", () => {
     panel()
     expect(screen.queryByRole("button", { name: "Guide" })).not.toBeInTheDocument()

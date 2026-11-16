@@ -86,10 +86,7 @@ function buildProxyUrl(
 ): string | null {
   if (!proxyConfig.hostEnabled) return null;
   const subdomain = `${service}-${port}-${proxyConfig.shortSessionId}.${proxyConfig.hostDomain}`;
-  // In dev the SPA is served by Vite, which can't proxy wildcard subdomains, so
-  // point straight at the backend over http. In production the SPA is served
-  // same-origin behind the reverse proxy, so reuse the page's scheme + port
-  // (https/443) instead of the backend's internal port.
+  // In dev Vite cannot proxy wildcard subdomains, so go straight to the backend over http. In production reuse the page's scheme and port.
   if (import.meta.env.DEV) {
     return `http://${subdomain}:${proxyConfig.backendPort}/`;
   }
@@ -105,9 +102,6 @@ const STATUS_DOT: Record<ActiveSessionSummary["status"], string> = {
   stopping: "bg-destructive animate-pulse",
 };
 
-// One active tutorial in the sidebar: collapsible, with a status dot, the proxy
-// links to its exposed ports, and a Stop action. The name links to the tutorial
-// (which auto-resumes a suspended/stopped session on open).
 function ActiveSessionItem({
   session,
   title,
@@ -244,8 +238,7 @@ export function AppSidebar() {
       });
   }, [session?.user?.id]);
 
-  // The user's live sessions drive the "Active" group. Refetch on navigation
-  // and whenever a tutorial is (re)launched (activeSession context changes).
+  // Refetched on navigation and whenever a tutorial is launched.
   const refreshActiveSessions = useCallback(() => {
     apiFetch<ActiveSessionSummary[]>("/sessions/mine")
       .then(setActiveSessions)
@@ -262,9 +255,7 @@ export function AppSidebar() {
     session?.user?.id,
   ]);
 
-  // Live updates via SSE so status transitions (running → suspended → stopped)
-  // and external teardowns (idle sweep, class end) reflect without polling.
-  // EventSource auto-reconnects; same-origin cookies authenticate the stream.
+  // SSE, so status transitions and external teardowns show without polling.
   useEffect(() => {
     if (!session?.user?.id) return;
     const es = new EventSource("/api/sessions/events", {
@@ -276,8 +267,7 @@ export function AppSidebar() {
 
   const logout = () => {
     setActiveSession(null);
-    // A student's anonymous account is unreachable after sign-out, so tear down
-    // their containers first. Registered users keep theirs (resumed on login).
+    // A student's anonymous account is unreachable after sign-out, so tear down their containers first. Registered users keep theirs (resumed on login).
     const cleanup = isStudent(user)
       ? apiFetch("/sessions/mine/teardown", { method: "POST" }).catch(() => {})
       : Promise.resolve();
@@ -442,8 +432,6 @@ export function AppSidebar() {
         {user && (
           <SidebarMenu>
             <SidebarMenuItem>
-              {/* The whole footer is the account button; everything else lives
-                  in its dropdown (shadcn nav-user pattern). */}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={

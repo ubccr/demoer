@@ -6,8 +6,7 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
-// Env lives in the repo root (merged backend + frontend file), one level up
-// from this config. Only VITE_-prefixed vars are exposed to the browser.
+// The env file is in the repo root. Only VITE_-prefixed vars reach the browser.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envDir = repoRoot;
 
@@ -21,29 +20,18 @@ export default defineConfig(({ mode }) => {
     envDir,
     resolve: {
       alias: {
-        // The compose lint rules have one canonical implementation, in the
-        // backend, so the editor's warnings and the server's rejections can
-        // never disagree. It is safe to pull across the package boundary
-        // because that module imports nothing but types — no fs, no YAML
-        // parser — and reports findings as JSON paths rather than positions.
+        // The compose lint has one implementation, in the backend. It is safe to import here because that module imports nothing but types.
         "@shared/compose-lint": resolve(
           dirname(fileURLToPath(import.meta.url)),
           "../backend/compose-lint.ts",
         ),
-        // The security guide is shown in-app, in a dialog the lint findings
-        // deep-link into. Imported with `?raw` so the markdown is inlined at
-        // build time: no fetch, no docs/ directory to ship, and the copy the
-        // reader sees is always the copy the rules were written against.
+        // Imported with `?raw`, so the guide is inlined at build time.
         "@docs": resolve(dirname(fileURLToPath(import.meta.url)), "../docs"),
       },
     },
     server: {
       port,
-      // Both aliases above resolve above this directory, and Vite refuses to
-      // serve outside its workspace root. That root would normally be the repo,
-      // but frontend/pnpm-workspace.yaml stops the search here — so dev builds
-      // 403 on the shared lint rules and the guide unless the repo is named
-      // explicitly. Production builds inline both and never hit this.
+      // Both aliases resolve above this directory, and frontend/pnpm-workspace.yaml stops Vite's workspace-root search here, so dev builds 403 unless the repo root is allowed.
       fs: { allow: [repoRoot] },
       hmr: { path: "/__vite_hmr" },
       proxy: {

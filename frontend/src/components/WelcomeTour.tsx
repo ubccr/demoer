@@ -21,17 +21,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// --- Annotated UI mockups -------------------------------------------------
-// Small, self-contained facsimiles of demoer's chrome built from divs so they
-// stay crisp and theme-aware. Non-essential chrome is dimmed and the one control
-// being taught gets a pulsing glow + a short label, so the picture does the
-// explaining instead of a paragraph.
-
 // Pulsing primary glow (see @keyframes highlight-glow in styles.css).
 const GLOW = "animate-highlight rounded-md";
-// Everything that isn't the highlighted control is faded back.
 const DIM = "opacity-80";
-// A heavier fade for surrounding chrome that's only there for context.
 const DIMMER = "opacity-15";
 
 function Frame({ children }: { children: React.ReactNode }) {
@@ -52,8 +44,6 @@ function Tag({ children }: { children: React.ReactNode }) {
   return <span className="font-medium text-primary">{children}</span>;
 }
 
-// A tutorial-list card row, like the Tutorials page. When highlighted it pops;
-// otherwise it's dimmed to recede behind the highlighted one.
 function TutorialRow({ highlight }: { highlight?: boolean }) {
   return (
     <div
@@ -99,10 +89,7 @@ function LaunchMock() {
   );
 }
 
-// A single high-detail facsimile of the tutorial workspace — sidebar, control
-// toolbar, tutorial pane with page nav, resizable handle, and terminal. Each
-// section reuses it and only changes which control(s) glow; everything else is
-// faded back so the highlighted piece pops.
+// Every section reuses this diagram and only changes which control glows.
 type DiagramFocus = "terminal" | "layout" | "nav";
 
 function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
@@ -110,7 +97,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
   const isLayout = focus === "layout";
   const isNav = focus === "nav";
 
-  // Toolbar/control button: glows when it's the focus, otherwise faded chrome.
   const ctl = (active: boolean) =>
     cn(
       "flex items-center gap-0.5 rounded px-1 py-0.5 font-medium",
@@ -122,7 +108,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
   return (
     <Frame>
       <div className="flex h-full">
-        {/* sidebar — context, with a collapse control that focuses on layout */}
         <div className="flex w-1/5 flex-col gap-1.5 border-r border-border bg-muted/40 p-2">
           <div className="flex items-center justify-between gap-1">
             <div
@@ -145,7 +130,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* control toolbar: hide tutorial · swap split */}
           <div className="flex items-center justify-end gap-1.5 border-b border-border px-2 py-1">
             {isLayout && <Tag>hide</Tag>}
             <span className={ctl(isLayout)}>
@@ -157,7 +141,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
             </span>
           </div>
 
-          {/* tutorial | resizable handle | terminal */}
           <div className="relative flex min-h-0 flex-1">
             <div className="flex flex-[1.6] flex-col p-2">
               <div
@@ -172,7 +155,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
                 <div className="h-1.5 w-full rounded bg-muted-foreground/20" />
                 <div className="h-1.5 w-3/4 rounded bg-muted-foreground/20" />
               </div>
-              {/* page navigation */}
               <div className="mt-auto flex items-center justify-between border-t border-border pt-1.5">
                 <span
                   className={cn(
@@ -201,7 +183,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
               </div>
             </div>
 
-            {/* resizable partition */}
             <div
               className={cn(
                 "flex items-center justify-center bg-primary/20 px-px",
@@ -223,7 +204,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
               </span>
             )}
 
-            {/* terminal pane */}
             <div className="flex flex-1 flex-col">
               <div className="flex items-center gap-1 border-b border-border px-1.5 py-1">
                 <span
@@ -264,8 +244,6 @@ function WorkspaceDiagram({ focus }: { focus: DiagramFocus }) {
     </Frame>
   );
 }
-
-// --- Steps ----------------------------------------------------------------
 
 interface TourStep {
   title: string;
@@ -316,7 +294,6 @@ interface WelcomeTourProps {
 export function WelcomeTour({ open, onOpenChange }: WelcomeTourProps) {
   const [step, setStep] = useState(0);
 
-  // Restart at the first step each time the guide is (re)opened.
   useEffect(() => {
     if (open) setStep(0);
   }, [open]);

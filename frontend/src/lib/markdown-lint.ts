@@ -1,12 +1,6 @@
 import type { Diagnostic, LintSource } from "@codemirror/lint"
 
-/**
- * Author-time checks for tutorial markdown.
- *
- * Regex over the raw document rather than a remark AST: the mistakes worth
- * catching are all lexical, and working on raw text means positions come for
- * free and a half-typed document never throws.
- */
+/** Regex over raw text, not a remark AST: positions come for free and a half-typed document never throws. */
 
 export interface MarkdownLintContext {
   /** Asset names available to this tutorial, for resolving image references. */
@@ -99,15 +93,12 @@ export function createMarkdownLinter(getContext: () => MarkdownLintContext): Lin
     for (const m of text.matchAll(HTML_TAG_RE)) {
       const tag = (m[2] ?? "").toLowerCase()
       if (IGNORED_TAGS.has(tag)) continue
-      // Only the opening tag is reported: <div>x</div> is one mistake, and
-      // flagging the closing tag as well just doubles the noise.
+      // Only the opening tag is reported: <div>x</div> is one mistake, and flagging the closing tag as well just doubles the noise.
       if (m[1] === "/") continue
       out.push({
         from: m.index,
         to: m.index + m[0].length,
         severity: "warning",
-        // Authors hit this on day one, so the message says what to do instead
-        // rather than just reporting the fact.
         message:
           "Raw HTML is not rendered — it appears as literal text. Use markdown instead.",
       })

@@ -1,11 +1,6 @@
-# Traefik routes for demoer. Everything goes to the one backend; demoer itself
-# routes tutorial subdomains to the right container.
-#
 # DOMAIN comes from the environment of the traefik container (see compose.yaml).
-
 http:
   routers:
-    # The app: SPA, REST API, terminal WebSockets, server-sent events.
     demoer:
       rule: Host(`{{ env "DOMAIN" }}`)
       entryPoints: [websecure]
@@ -14,9 +9,7 @@ http:
       tls:
         certResolver: le
 
-    # Tutorial ports in the browser, at <service>-<port>-<id>.DOMAIN.
-    # Uncomment when PROXY_HOST_ENABLED=true. Needs wildcard DNS for *.DOMAIN
-    # and the DNS challenge in compose.yaml.
+    # Uncomment when PROXY_HOST_ENABLED=true. Needs wildcard DNS for *.DOMAIN and the DNS challenge in compose.yaml.
     # demoer-proxy:
     #   rule: HostRegexp(`^[a-z0-9-]+\.{{ env "DOMAIN" | replace "." "\\." }}$`)
     #   entryPoints: [websecure]
@@ -28,8 +21,7 @@ http:
     #         sans: ['*.{{ env "DOMAIN" }}']
 
   middlewares:
-    # For the app only. Tutorial subdomains serve whatever the tutorial serves
-    # and must not inherit these.
+    # For the app router only: tutorial subdomains must not inherit these.
     security-headers:
       headers:
         stsSeconds: 31536000

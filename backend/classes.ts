@@ -8,8 +8,7 @@ import { classLog as log } from "./debug.js"
 
 const { classroom, enrollment, user, session, tutorialSession } = schema
 
-// Upper bound on a class's lifetime, clamped in createClass. Overridable via
-// CLASS_MAX_DURATION_MINUTES; defaults to 24 hours. Set to 0 (or blank) for no cap.
+// Defaults to 24 hours; 0 or blank means no cap.
 const rawMaxDuration = process.env.CLASS_MAX_DURATION_MINUTES
 const MAX_DURATION_MIN =
   rawMaxDuration === undefined || rawMaxDuration === "" ? 24 * 60 : Number(rawMaxDuration)
@@ -22,9 +21,7 @@ export interface CreateClassInput {
 }
 
 export async function createClass(input: CreateClassInput) {
-  // Published only. A class built from a draft would look fine to the teacher who
-  // created it and show an empty tutorial list to every student, with nothing
-  // anywhere to explain why.
+  // Published only: a class built from a draft would show its students an empty tutorial list.
   const valid = new Set(listTutorials({ includeDrafts: false }).map((t) => t.slug))
   const slugs = input.tutorialSlugs.filter((s) => valid.has(s))
   if (slugs.length === 0) throw new Error("no valid tutorials selected")
@@ -33,9 +30,7 @@ export async function createClass(input: CreateClassInput) {
   const duration = MAX_DURATION_MIN > 0 ? Math.min(requested, MAX_DURATION_MIN) : requested
   const expiresAt = new Date(Date.now() + duration * 60_000)
 
-  // Find an unused invite code (collisions are rare; retry a few times).
-  // Give up loudly rather than letting the unique constraint produce an
-  // opaque DB error.
+  // Retry on collision, then fail loudly instead of surfacing an opaque unique-constraint error.
   let inviteCode: string | null = null
   for (let i = 0; i < 5 && !inviteCode; i++) {
     const candidate = generateInviteCode()
@@ -63,8 +58,6 @@ export async function createClass(input: CreateClassInput) {
   return row
 }
 
-// Whether this teacher owns the given class. Used to scope a teacher's reach
-// over live sessions to the classes they actually run; admins bypass it.
 export async function teacherOwnsClass(classId: string, teacherId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: classroom.id })
@@ -105,7 +98,6 @@ export async function listClassesForTeacher(teacherId: string, all = false) {
   }))
 }
 
-// Teacher-facing class status: roster + per-student tutorial activity.
 export async function getClassDetail(classId: string, teacherId: string, anyOwner = false) {
   const [cls] = await db
     .select()
@@ -153,8 +145,7 @@ export async function getClassDetail(classId: string, teacherId: string, anyOwne
   }
 }
 
-// Open or close a class to new students. Does not touch anyone already
-// enrolled — see joinClass for where the flag is enforced.
+// Does not affect enrolled students; joinClass enforces the flag.
 export async function setClassJoinOpen(classId: string, joinOpen: boolean): Promise<void> {
   await db.update(classroom).set({ joinOpen }).where(eq(classroom.id, classId))
   log.info({ classId, joinOpen }, "class join toggled")
@@ -166,8 +157,6 @@ export interface JoinResult {
   setCookie?: string
 }
 
-// Validate an invite code and grant the caller an anonymous student session.
-// Resumes the caller's identity if they're already enrolled in this class.
 export async function joinClass(code: string, headers: Headers): Promise<JoinResult> {
   const norm = code.trim().toUpperCase()
   if (!norm) return { status: 400, body: { error: "Invite code required" } }
@@ -179,9 +168,7 @@ export async function joinClass(code: string, headers: Headers): Promise<JoinRes
   if (!cls) return { status: 404, body: { error: "Invalid or inactive invite code" } }
   if (cls.expiresAt.getTime() <= Date.now()) return { status: 410, body: { error: "This class has ended" } }
 
-  // Resume the caller's identity only if they're already enrolled in this
-  // class (e.g. a page refresh). Anonymous students belong to exactly one
-  // class, so any other case mints a fresh student below.
+  // Resume only if already enrolled in this class (a page refresh). Anonymous students belong to exactly one class.
   const existing = await auth.api.getSession({ headers }).catch(() => null)
   if (existing?.user) {
     const [enr] = await db
@@ -193,14 +180,11 @@ export async function joinClass(code: string, headers: Headers): Promise<JoinRes
     }
   }
 
-  // Closed to new students. Checked *after* the resume branch above so that
-  // closing the roster never locks out someone who is already in the class —
-  // a student who reloads the page still gets their identity back.
+  // Checked after the resume branch, so closing the roster never locks out a student who reloads.
   if (!cls.joinOpen) {
     return { status: 403, body: { error: "This class is not accepting new students" } }
   }
 
-  // Mint a fresh anonymous student.
   const r = await auth.api.signInAnonymous({ returnHeaders: true, headers })
   const newUser = r.response?.user
   if (!newUser) return { status: 500, body: { error: "Failed to create student session" } }
@@ -220,14 +204,11 @@ export interface ExtendResult {
   class: typeof classroom.$inferSelect
   // True when the requested increase was capped by CLASS_MAX_DURATION_MINUTES.
   clamped: boolean
-  // The class's max total lifetime in minutes (0 = uncapped), for messaging.
+  // Minutes; 0 means uncapped.
   maxDurationMinutes: number
 }
 
-// Push a class's expiry out by `addMinutes`. Extends from whichever is later,
-// now or the current expiry, and clamps to the configured max lifetime (from
-// createdAt). Returns the updated row plus whether it was clamped, or null if
-// the class is missing/ended.
+// Extends from the later of now and the current expiry, clamped to the max lifetime from createdAt. Returns null if the class is missing or ended.
 export async function extendClass(classId: string, addMinutes: number): Promise<ExtendResult | null> {
   const [cls] = await db.select().from(classroom).where(eq(classroom.id, classId))
   if (!cls || cls.status !== "active") return null
@@ -252,7 +233,6 @@ export async function extendClass(classId: string, addMinutes: number): Promise<
   return { class: { ...cls, expiresAt }, clamped, maxDurationMinutes: MAX_DURATION_MIN }
 }
 
-// End a class: mark ended, tear down live containers, revoke student sessions.
 export async function endClass(classId: string): Promise<void> {
   await db.update(classroom).set({ status: "ended", endedAt: new Date() }).where(eq(classroom.id, classId))
   await cleanupSessionsForClass(classId)
@@ -269,11 +249,7 @@ export async function endClass(classId: string): Promise<void> {
   log.info({ classId, students: userIds.length }, "class ended")
 }
 
-// Permanently delete a class. Ends it first (tears down containers + revokes
-// student sessions), then removes it; enrollments and tutorial_session rows
-// cascade via their foreign keys. Anonymous students belong to exactly one
-// class (a fresh account is minted each time someone joins with a code), so
-// their user rows are deleted alongside the class.
+// Anonymous students belong to exactly one class, so their user rows are deleted with it.
 export async function deleteClass(classId: string): Promise<void> {
   const enrolled = await db
     .select({ userId: enrollment.userId })
@@ -295,7 +271,6 @@ export async function deleteClass(classId: string): Promise<void> {
   log.info({ classId, deletedStudents }, "class deleted")
 }
 
-// The caller's current active (non-expired) class enrollment, if any.
 export async function getActiveEnrollmentForUser(userId: string) {
   const rows = await db
     .select({ enrollment, class: classroom })
@@ -310,7 +285,6 @@ export async function getActiveEnrollmentForUser(userId: string) {
   return row
 }
 
-// Active classes whose expiry has passed — for the background sweeper.
 export async function findExpiredActiveClasses() {
   const now = new Date()
   const rows = await db
@@ -320,7 +294,6 @@ export async function findExpiredActiveClasses() {
   return rows.filter((r) => r.expiresAt.getTime() <= now.getTime()).map((r) => r.id)
 }
 
-// Mark any tutorial_session rows still open for a class as ended.
 async function closeOpenTutorialSessions(classId: string): Promise<void> {
   await db
     .update(tutorialSession)

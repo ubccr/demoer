@@ -8,10 +8,7 @@ export type { ExecHandle };
 
 export const docker = new Docker();
 
-/**
- * Creates a Transform stream that strips Docker multiplexed stream headers.
- * Docker multiplexed format: [type(1) + padding(3) + length(4)] + payload
- */
+/** Docker's multiplexed stream prefixes each payload with an 8-byte header: type(1), padding(3), length(4). */
 function createDemuxTransform(): Transform {
   let buffer = Buffer.alloc(0);
   return new Transform({
@@ -56,7 +53,6 @@ export async function execSession(
   const stream = await exec.start({ hijack: true, stdin: true, Tty: true });
   const rawSocket = stream as unknown as Duplex;
 
-  // If Docker returns a multiplexed stream, strip the 8-byte frame headers
   const isMultiplexed =
     (stream as unknown as { headers?: Record<string, string> }).headers?.["content-type"] === "application/vnd.docker.multiplexed-stream";
 
@@ -92,23 +88,15 @@ export async function resizeExec(
   await exec.resize({ h: rows, w: cols });
 }
 
-// A demoer session runs as the compose project `demoer-<session uuid>`. Match
-// that shape exactly: a bare `demoer-` prefix also matches unrelated projects
-// such as a deployment of demoer itself from a directory named `demoer-prod`,
-// and the startup reaper removes every matching project it has no record of —
-// containers, networks and volumes.
+// Match `demoer-<uuid>` exactly: the startup reaper removes every matching project it has no record of, volumes included.
 const SESSION_PROJECT_RE =
   /^demoer-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
-// The session id of a compose project name, or null when the project is not a
-// demoer session.
 export function sessionIdFromProject(project: string | undefined | null): string | null {
   return project ? (SESSION_PROJECT_RE.exec(project)?.[1] ?? null) : null;
 }
 
-// Identify a container by the compose labels demoer sets. Returns null for
-// containers that aren't part of a demoer session, so callers can reject
-// exec/log requests for arbitrary host containers.
+// Returns null for containers outside a demoer session, so callers can refuse exec and log requests for other host containers.
 export async function getDemoerContainerInfo(
   containerId: string,
 ): Promise<{ project: string; service: string; name: string } | null> {
@@ -126,8 +114,7 @@ export async function getDemoerContainerInfo(
   }
 }
 
-// Non-multiplexed containers (TTY) return raw log bytes; everything else is
-// framed with an 8-byte header per chunk ([stream(1) pad(3) length(4)]).
+// TTY containers return raw log bytes; others frame each chunk with an 8-byte header.
 function demuxLogBuffer(buf: Buffer): string {
   const parts: Buffer[] = [];
   let i = 0;
@@ -142,7 +129,6 @@ function demuxLogBuffer(buf: Buffer): string {
   return Buffer.concat(parts).toString("utf8");
 }
 
-// Fetch the last `tail` lines of a container's combined stdout/stderr.
 export async function getContainerLogs(
   containerId: string,
   tail = 500,
@@ -159,11 +145,7 @@ export async function getContainerLogs(
   return info.Config?.Tty ? raw.toString("utf8") : demuxLogBuffer(raw);
 }
 
-/**
- * Get the host-mapped port for a container's internal port.
- * Requires the compose service to publish ports (e.g. `ports: ["0:80"]`).
- * Returns the host port number, or null if not published.
- */
+/** Returns null when the port is not published. */
 export async function getContainerHostPort(
   containerId: string,
   containerPort: number,
@@ -173,7 +155,6 @@ export async function getContainerHostPort(
   const ports = info.NetworkSettings?.Ports;
   if (!ports) return null;
 
-  // Look for the port binding (Docker uses "80/tcp" format)
   const bindings = ports[`${containerPort}/tcp`];
   if (!bindings || bindings.length === 0) return null;
 
@@ -181,10 +162,6 @@ export async function getContainerHostPort(
   return Number.isFinite(hostPort) ? hostPort : null;
 }
 
-/**
- * Get all published (host-mapped) ports for a container.
- * Returns an array of container port numbers that have host bindings.
- */
 export async function getContainerPublishedPorts(
   containerId: string,
 ): Promise<number[]> {
@@ -203,10 +180,6 @@ export async function getContainerPublishedPorts(
   return result;
 }
 
-// --- Docker Compose lifecycle ---
-
-// docker-compose errors carry an exitCode alongside the Error shape; pull out
-// the loggable parts without asserting the whole object.
 function composeErrorContext(err: unknown): { message?: string; exitCode?: number } {
   return {
     message: err instanceof Error ? err.message : undefined,
@@ -222,13 +195,10 @@ export async function composeUp(
 ): Promise<void> {
   log.info({ sessionId, composePath }, "composeUp starting")
 
-  // `docker compose up` streams pull/extract/create progress to stdout/stderr.
-  // Buffer chunks and split on CR or LF (compose uses \r to update progress in
-  // place even off a TTY), logging each line and forwarding it to onLine.
+  // Split on CR as well as LF: compose rewrites progress lines with \r even without a TTY.
   let buf = "";
   const consume = (final: boolean, source: "stdout" | "stderr") => {
     const parts = buf.split(/[\r\n]+/);
-    // Keep the trailing partial line buffered until the final flush.
     buf = final ? "" : (parts.pop() ?? "");
     for (const part of parts) {
       const line = part.trim();
@@ -309,8 +279,7 @@ export async function getSessionContainers(
   return result;
 }
 
-// All demoer session IDs that currently have containers in Docker (running,
-// paused, or exited). Used at startup to reconcile DB rows against reality.
+// Includes paused and exited containers.
 export async function listDemoerSessionIds(): Promise<Set<string>> {
   const containers = await docker.listContainers({
     all: true,
@@ -324,15 +293,7 @@ export async function listDemoerSessionIds(): Promise<Set<string>> {
   return ids;
 }
 
-/**
- * Per-service Docker state for one session, for the health indicator and for
- * the terminal's refusal to attach to a container that is not running.
- *
- * One `listContainers` call rather than an inspect per service: this is polled
- * while a tutorial page is open, by every learner at once. `State` and `Status`
- * from the list are enough — `Status` already carries the exit code, which is
- * the part an author needs when their entrypoint dies on a missing capability.
- */
+/** One `listContainers` call, not an inspect per service: every open tutorial page polls this. */
 export interface SessionContainerState {
   service: string;
   id: string;
@@ -365,13 +326,7 @@ export async function getSessionContainerStates(
   return out;
 }
 
-/**
- * Roll the per-container states up into the one word the learner sees.
- *
- * "restarting" counts as not running: a container in a crash loop comes back
- * every few seconds, and calling that healthy is how the current UI hides a
- * broken entrypoint.
- */
+/** "restarting" counts as not running: a crash-looping container would otherwise look healthy. */
 export function summariseHealth(
   containers: SessionContainerState[],
 ): SessionHealth {
@@ -383,7 +338,6 @@ export function summariseHealth(
   return containers.some((c) => c.state === "paused") ? "suspended" : "down";
 }
 
-/** Whether one container can be exec'd into right now. */
 export async function isContainerRunning(id: string): Promise<boolean> {
   try {
     const st = await getContainerState(id);
@@ -394,11 +348,7 @@ export async function isContainerRunning(id: string): Promise<boolean> {
   }
 }
 
-// --- Suspend / resume lifecycle (pause/unpause, stop/start) ---
-//
-// These act on a session's containers in place — they never remove containers
-// or volumes. Each per-container call is guarded because Docker throws when the
-// container isn't in the expected state (e.g. pausing an already-paused one).
+// Each per-container call is guarded: Docker throws when the container is not in the expected state, such as pausing a paused one.
 
 type ContainerState = { paused: boolean; running: boolean; status: string };
 
@@ -423,16 +373,12 @@ async function forEachSessionContainer(
       const state = await getContainerState(id);
       await fn(id, state);
     } catch (err) {
-      // Warn, not debug: a failed start (typically a host-port conflict with
-      // another session) leaves the session looking healthy while its ports
-      // resolve elsewhere. Callers verify with getSessionDockerStatus, and this
-      // is the only record of *why*.
+      // Warn, not debug: a failed start (usually a host-port conflict) leaves the session looking healthy, and this is the only record of why.
       log.warn({ err, sessionId, service }, `${what} failed for container`);
     }
   }
 }
 
-// Pause every running (non-paused) container in the session.
 export async function pauseSessionContainers(sessionId: string): Promise<void> {
   log.info({ sessionId }, "pauseSessionContainers");
   await forEachSessionContainer(sessionId, "pause", async (id, state) => {
@@ -440,7 +386,6 @@ export async function pauseSessionContainers(sessionId: string): Promise<void> {
   });
 }
 
-// Unpause every paused container in the session.
 export async function unpauseSessionContainers(sessionId: string): Promise<void> {
   log.info({ sessionId }, "unpauseSessionContainers");
   await forEachSessionContainer(sessionId, "unpause", async (id, state) => {
@@ -448,9 +393,7 @@ export async function unpauseSessionContainers(sessionId: string): Promise<void>
   });
 }
 
-// Force-stop every running/paused container (docker stop). Containers and
-// volumes are kept on disk; this frees CPU/RAM. A paused container is unpaused
-// first so the stop signal can be delivered.
+// A paused container is unpaused first, or the stop signal is never delivered.
 export async function stopSessionContainers(sessionId: string): Promise<void> {
   log.info({ sessionId }, "stopSessionContainers");
   await forEachSessionContainer(sessionId, "stop", async (id, state) => {
@@ -460,7 +403,6 @@ export async function stopSessionContainers(sessionId: string): Promise<void> {
   });
 }
 
-// Start every exited container in the session (docker start).
 export async function startSessionContainers(sessionId: string): Promise<void> {
   log.info({ sessionId }, "startSessionContainers");
   await forEachSessionContainer(sessionId, "start", async (id, state) => {
@@ -468,9 +410,7 @@ export async function startSessionContainers(sessionId: string): Promise<void> {
   });
 }
 
-// Aggregate Docker state for a session, used to reconcile DB status on boot.
-// Priority: any container running (not paused) ⇒ running; else any paused ⇒
-// suspended; else (all exited/created) ⇒ stopped; no containers ⇒ empty.
+// Any container running ⇒ running; else any paused ⇒ suspended; else stopped; no containers ⇒ empty.
 export async function getSessionDockerStatus(
   sessionId: string,
 ): Promise<"running" | "suspended" | "stopped" | "empty"> {
@@ -492,10 +432,7 @@ export async function getSessionDockerStatus(
   return "stopped";
 }
 
-// Cleanup orphaned demoer compose projects on startup
-// Best-effort removal: a failure here usually just means the resource was
-// already stopped/removed, so it's logged at debug and swallowed. Returns
-// whether the call succeeded so callers can gate their success log.
+// Failure usually means the resource is already gone, so it is logged at debug and swallowed.
 async function tryRemove(what: string, fn: () => Promise<unknown>): Promise<boolean> {
   try {
     await fn();
@@ -547,9 +484,7 @@ async function removeProjectVolumes(project: string): Promise<void> {
   }
 }
 
-// Hard-remove a single demoer session's containers/networks/volumes by compose
-// project label. Used to reap orphans (Docker projects with no DB row) without
-// needing the compose file path that composeDown requires.
+// Removes by compose project label, so it works without the compose file path that composeDown needs.
 export async function removeDemoerProject(sessionId: string): Promise<void> {
   const project = `demoer-${sessionId}`;
   await removeProjectContainers(project);

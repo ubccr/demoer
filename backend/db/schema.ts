@@ -2,11 +2,7 @@ import { sql } from "drizzle-orm"
 import { sqliteTable, text, integer, blob, index, uniqueIndex } from "drizzle-orm/sqlite-core"
 import type { ExposedPort, SessionStatusValue } from "../types.js"
 
-// ---------------------------------------------------------------------------
-// better-auth core tables.
-// JS property names (camelCase) must match better-auth's field names — the
-// drizzle adapter resolves fields by property key, not DB column name.
-// ---------------------------------------------------------------------------
+// Property names must match better-auth's field names: the drizzle adapter resolves fields by property key, not column name.
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -16,14 +12,13 @@ export const user = sqliteTable("user", {
   image: text("image"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
-  // admin plugin: role + ban fields. Roles: admin | teacher | user | student.
+  // Roles: admin | teacher | user | student.
   role: text("role").notNull().default("user"),
   banned: integer("banned", { mode: "boolean" }),
   banReason: text("ban_reason"),
   banExpires: integer("ban_expires", { mode: "timestamp" }),
   // Deprecated (superseded by `banned`); retained to keep the migration additive.
   disabled: integer("disabled", { mode: "boolean" }).notNull().default(true),
-  // anonymous plugin
   isAnonymous: integer("is_anonymous", { mode: "boolean" }),
 })
 
@@ -65,10 +60,6 @@ export const verification = sqliteTable("verification", {
   updatedAt: integer("updated_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
 })
 
-// ---------------------------------------------------------------------------
-// demoer classroom tables
-// ---------------------------------------------------------------------------
-
 // `class` is a reserved word in JS, so the export is `classroom`.
 export const classroom = sqliteTable("class", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -77,9 +68,7 @@ export const classroom = sqliteTable("class", {
   inviteCode: text("invite_code").notNull().unique(),
   tutorialSlugs: text("tutorial_slugs", { mode: "json" }).notNull().$type<string[]>(),
   status: text("status").notNull().default("active"), // active | ended
-  // Whether the invite code still admits *new* students. Teachers flip this to
-  // close the roster once everyone is in; already-enrolled students keep working
-  // (see joinClass). Independent of `status` — a closed class is still running.
+  // Whether the invite code still admits new students. Independent of `status`: a closed class is still running.
   joinOpen: integer("join_open", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
@@ -109,11 +98,7 @@ export const tutorialSession = sqliteTable("tutorial_session", {
   liveSessionId: text("live_session_id"),
 })
 
-// A durable, restart-surviving tutorial instance. Distinct from better-auth's
-// `session` (auth) and `tutorial_session` (class-history tracking): this row is
-// the source of truth for a live set of containers and their suspend/stop state.
-// Container IDs are intentionally NOT stored — they change on reset/restart and
-// are re-derived from Docker via getSessionContainers(id).
+// The source of truth for a live set of containers. Container IDs are not stored: they change on reset and are re-derived from Docker.
 export const liveSession = sqliteTable("live_session", {
   id: text("id").primaryKey(), // sessionId UUID == compose project suffix (demoer-<id>)
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
@@ -123,38 +108,22 @@ export const liveSession = sqliteTable("live_session", {
   primaryService: text("primary_service").notNull(),
   serviceNames: text("service_names", { mode: "json" }).notNull().$type<string[]>(),
   shells: text("shells", { mode: "json" }).notNull().$type<Record<string, string>>(),
-  // Per-service exec user from the `demoer.user` compose label. Empty string =>
-  // exec as the image's default user. Defaults to {} for rows created before this column.
+  // From the `demoer.user` label. Empty string means the image's default user.
   users: text("users", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
-  // Per-service exec working directory from the `demoer.workdir` compose label. Empty
-  // string => exec in the image's default workdir. Defaults to {} for pre-column rows.
+  // From the `demoer.workdir` label. Empty string means the image's default workdir.
   workdirs: text("workdirs", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
-  // 1-based tutorial page the reader is currently viewing. Updated as they
-  // navigate; surfaced on the admin status page. Defaults to 1.
+  // 1-based.
   currentPage: integer("current_page").notNull().default(1),
   status: text("status").notNull().default("running").$type<SessionStatusValue>(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   lastActiveAt: integer("last_active_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 })
 
-// ---------------------------------------------------------------------------
-// Authored tutorials.
-//
-// The database is authoritative for prose, metadata, and the *text* of the
-// compose file. The build context (Dockerfiles, scripts, seed data, tarballs)
-// stays on disk under content/<slug>/container/, because `build:` needs a real
-// directory and one of these trees is 137 MB. The compose text is mirrored back
-// to that directory on save so `docker compose up` and `composePath` are
-// unchanged — see compose-mirror.ts.
-//
-// Tutorials that exist only on disk keep working and stay readable; a row here
-// simply takes precedence for its slug.
-// ---------------------------------------------------------------------------
+// The database holds prose, metadata and the compose text. The build context stays on disk under content/<slug>/container/, and the compose text is mirrored there on save (compose-mirror.ts).
 
 export const tutorial = sqliteTable("tutorial", {
-  // Surrogate key so pages and assets survive a slug rename without relying on
-  // ON UPDATE CASCADE, which drizzle-kit will not generate.
+  // Surrogate key so pages and assets survive a slug rename without relying on ON UPDATE CASCADE, which drizzle-kit will not generate.
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull().default(""),
@@ -164,24 +133,18 @@ export const tutorial = sqliteTable("tutorial", {
   // config.yml `primary`: the service whose terminal opens first.
   primaryService: text("primary_service").notNull().default(""),
 
-  // Authoritative text of container/docker-compose.yml.
   composeText: text("compose_text").notNull().default(""),
-  // sha256 of the bytes last successfully written to disk. This is what tells
-  // "the file on disk is ours" apart from "someone edited it behind our back".
+  // sha256 of the bytes last successfully written to disk. This is what tells "the file on disk is ours" apart from "someone edited it behind our back".
   composeMirrorHash: text("compose_mirror_hash"),
   composeMirroredAt: integer("compose_mirrored_at", { mode: "timestamp" }),
-  // Set when the mirror write failed (a read-only content dir, for example).
-  // Non-null blocks publishing: a tutorial whose compose is not on disk would
-  // launch stale containers.
+  // Set when the mirror write failed. Non-null blocks publishing.
   composeMirrorError: text("compose_mirror_error"),
 
   status: text("status").notNull().default("draft").$type<"draft" | "published">(),
   authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
 
-  // Optimistic-concurrency counters, one per independently editable document.
-  // Kept separate so a compose edit never falsely conflicts with someone else
-  // fixing a typo on page 2.
+  // One optimistic-concurrency counter per document, so a compose edit never conflicts with a page edit.
   configRev: integer("config_rev").notNull().default(1),
   composeRev: integer("compose_rev").notNull().default(1),
   // Bumped by structural page changes only: create, delete, reorder.
@@ -194,11 +157,7 @@ export const tutorial = sqliteTable("tutorial", {
 export const tutorialPage = sqliteTable("tutorial_page", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   tutorialId: text("tutorial_id").notNull().references(() => tutorial.id, { onDelete: "cascade" }),
-  // Dense 1..N, rewritten wholesale by the reorder endpoint in one transaction.
-  // Deliberately a plain ordinal rather than a fractional sort key: `?page=N` and
-  // live_session.current_page are already 1-based ordinals, and tutorials have a
-  // handful of pages, so a full rewrite is cheaper than rebalancing logic.
-  // The index is non-unique so reorder can assign 1..N in a single pass.
+  // Dense 1..N, rewritten by reorder in one transaction. The index is non-unique so reorder can assign 1..N in a single pass.
   position: integer("position").notNull(),
   // Optional nav label; empty renders as "Page N".
   title: text("title").notNull().default(""),
@@ -209,8 +168,7 @@ export const tutorialPage = sqliteTable("tutorial_page", {
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 }, (t) => [index("idx_tutorial_page_order").on(t.tutorialId, t.position)])
 
-// Images referenced from page markdown. Stored as blobs rather than files so
-// there is no path to traverse: lookup is an exact match on (tutorialId, name).
+// Stored as blobs so there is no path to traverse: lookup is an exact match on (tutorialId, name).
 export const tutorialAsset = sqliteTable("tutorial_asset", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   tutorialId: text("tutorial_id").notNull().references(() => tutorial.id, { onDelete: "cascade" }),
@@ -224,32 +182,13 @@ export const tutorialAsset = sqliteTable("tutorial_asset", {
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 }, (t) => [uniqueIndex("uniq_tutorial_asset_name").on(t.tutorialId, t.name)])
 
-/**
- * The last few saved versions of an editable document, for the History tab.
- *
- * One table for both kinds of document rather than one per kind: they are read
- * by the same screen, pruned by the same rule, and differ only in how the
- * document is addressed. `pageId` is null for the compose file, which is the
- * only per-tutorial document.
- *
- * `content` is the text as saved, so the newest row always equals what the
- * editor currently holds. That costs one duplicate copy and buys a list where
- * every row means the same thing — a version somebody saved — instead of a list
- * of things that used to be true.
- *
- * Deliberately not a full audit log. It keeps a fixed number of versions per
- * document (see MAX_REVISIONS_PER_DOC) and prunes on write, because page
- * content is capped at 512 KB and an unbounded history of a 200-page tutorial
- * would dwarf everything else in the database.
- */
+/** `pageId` is null for the compose file. Not an audit log: it keeps MAX_REVISIONS_PER_DOC versions per document and prunes on write. */
 export const documentRevision = sqliteTable("document_revision", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   tutorialId: text("tutorial_id").notNull().references(() => tutorial.id, { onDelete: "cascade" }),
   kind: text("kind").notNull().$type<"page" | "compose">(),
-  // Set for a page, null for the compose file. Cascades, so deleting a page
-  // takes its history with it.
+  // Set for a page, null for the compose file. Cascades, so deleting a page takes its history with it.
   pageId: text("page_id").references(() => tutorialPage.id, { onDelete: "cascade" }),
-  // The revision number this text was written as, shown in the list.
   rev: integer("rev").notNull(),
   content: text("content").notNull(),
   savedBy: text("saved_by").references(() => user.id, { onDelete: "set null" }),

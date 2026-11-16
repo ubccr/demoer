@@ -2,8 +2,7 @@ import { authClient } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { UserCogIcon } from "lucide-react"
 
-// Shown while an admin is impersonating another user. better-auth marks the
-// session with `impersonatedBy`.
+// better-auth marks the session with `impersonatedBy`.
 export function ImpersonationBanner() {
   const { data } = authClient.useSession()
   const impersonating = Boolean(data?.session?.impersonatedBy)

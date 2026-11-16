@@ -21,9 +21,7 @@ interface ContainerInspectDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-// Admin-only modal to inspect a single session container: tail its logs or open
-// a raw exec shell. The terminal only mounts while its tab is active so xterm
-// measures a real (non-zero) size.
+// The terminal mounts only while its tab is active, so xterm measures a non-zero size.
 export function ContainerInspectDialog({
   container,
   initialTab = "logs",
@@ -32,7 +30,6 @@ export function ContainerInspectDialog({
 }: ContainerInspectDialogProps) {
   const [tab, setTab] = useState<InspectTab>(initialTab);
 
-  // Re-sync the active tab whenever the dialog is (re)opened for a container.
   useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab, container.id]);
@@ -108,7 +105,6 @@ function LogsView({ containerId }: { containerId: string }) {
     load();
   }, [load]);
 
-  // Keep the newest lines in view after each (re)load.
   useEffect(() => {
     if (logs != null && preRef.current)
       preRef.current.scrollTop = preRef.current.scrollHeight;

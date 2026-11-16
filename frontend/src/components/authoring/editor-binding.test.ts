@@ -17,14 +17,7 @@ function bind(autosaveMs: number | undefined, save = vi.fn(async () => 2)) {
 }
 
 describe("useRevisionBinding", () => {
-  /**
-   * Regression test.
-   *
-   * The compose editor passes autosaveMs: 0 to mean "saved explicitly, by the
-   * button". `0 ?? DEFAULT` is 0, not the default, so the debounce became
-   * setTimeout(fn, 0) and every keystroke posted a save — against a route
-   * limited to 30 a minute, and one that pops a dialog when the lint refuses.
-   */
+  /** Regression: `0 ?? DEFAULT` is 0, so autosaveMs: 0 became setTimeout(fn, 0) and every keystroke posted a save. */
   it("does not autosave when the interval is zero", async () => {
     const { view, save } = bind(0)
     act(() => view.result.current.onLocalChange("typed a character"))
@@ -36,14 +29,7 @@ describe("useRevisionBinding", () => {
     expect(save).toHaveBeenCalledWith("typed a character", 1)
   })
 
-  /**
-   * Regression test.
-   *
-   * The compose file is checked on the server, on save. An author who opens a
-   * tutorial imported from disk with an error in it has typed nothing, so the
-   * save was dropped here before it was sent: no request, no 422, and so no
-   * dialog offering an admin the override. The button appeared to do nothing.
-   */
+  /** Regression: an unforced save of an untouched document was dropped before it was sent, so server-side checks never ran and the button appeared to do nothing. */
   it("sends an explicit forced save even when nothing was typed", async () => {
     const { view, save } = bind(0)
     await act(async () => await view.result.current.save())

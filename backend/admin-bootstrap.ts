@@ -1,12 +1,3 @@
-// The admin account and password links.
-//
-// No registration ever grants the admin role. Instead the server makes sure an
-// admin account exists when it starts, and prints a one-time link where that
-// person sets their password. The same link mechanism is the password recovery
-// path (`demoer reset-link`), since demoer sends no email.
-//
-// The link carries a better-auth reset-password token, so the page behind it
-// finishes through the stock POST /api/auth/reset-password endpoint.
 import { randomUUID } from "node:crypto";
 import { and, eq, like } from "drizzle-orm";
 import { generateId } from "better-auth";
@@ -14,14 +5,11 @@ import { auth } from "./auth.js";
 import { db, schema } from "./db/index.js";
 import { logger } from "./debug.js";
 
-// Long enough to start the stack and come back to it; a restart or
-// `demoer reset-link` issues a fresh one.
 const LINK_TTL_MS = 24 * 60 * 60 * 1000;
 
 const PUBLIC_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "");
 
-// The admin signs in with this address. It is a login name, not a mailbox:
-// demoer sends no email. ADMIN_EMAIL overrides it.
+// A login name, not a mailbox: demoer sends no email.
 const DEFAULT_ADMIN_EMAIL = "admin@demoer.local";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,10 +21,7 @@ export function normalizeEmail(raw: string | undefined): string | null {
 
 export type PasswordLink = { url: string; expiresAt: Date };
 
-/**
- * Issue a one-time link where the account's owner sets a password. Any earlier
- * unused link for the same account stops working.
- */
+// Invalidates any earlier unused link for the same account.
 export async function createPasswordLink(userId: string): Promise<PasswordLink> {
   db.delete(schema.verification)
     .where(
@@ -55,8 +40,7 @@ export async function createPasswordLink(userId: string): Promise<PasswordLink> 
     identifier: `reset-password:${token}`,
     expiresAt,
   });
-  // The token rides in the fragment, which browsers never send to a server, so
-  // it stays out of proxy and access logs.
+  // In the fragment, so the token never reaches a server or its access log.
   return { url: `${PUBLIC_URL}/set-password#token=${token}`, expiresAt };
 }
 
@@ -69,11 +53,6 @@ function findUserByEmail(email: string) {
     .get();
 }
 
-/**
- * Make `email` an enabled admin: create the account, or promote the one that
- * has that address. Written straight to the table — better-auth's create hook
- * would file it as an unapproved regular user.
- */
 export function ensureAdmin(email: string): { userId: string; outcome: "created" | "promoted" | "unchanged" } {
   const existing = findUserByEmail(email);
   if (existing) {
@@ -85,6 +64,7 @@ export function ensureAdmin(email: string): { userId: string; outcome: "created"
     return { userId: existing.id, outcome: "promoted" };
   }
   const userId = randomUUID();
+  // Inserted directly: better-auth's create hook would make it a banned "user".
   db.insert(schema.user)
     .values({
       id: userId,
@@ -111,11 +91,6 @@ function hasPassword(userId: string): boolean {
   );
 }
 
-/**
- * Startup check. Does nothing once an admin can sign in. Until then, every
- * start prints a fresh link for the admin account, creating that account
- * (admin@demoer.local unless ADMIN_EMAIL says otherwise) if there is none.
- */
 export async function bootstrapAdmin(): Promise<void> {
   const admins = db
     .select({ id: schema.user.id, email: schema.user.email })
@@ -152,7 +127,6 @@ function printLink(email: string, link: PasswordLink): void {
   console.log(`The link works once and expires ${link.expiresAt.toISOString()}.`);
 }
 
-/** `demoer create-admin <email>`: create or promote, then print a link. */
 export async function runCreateAdmin(args: string[]): Promise<number> {
   const email = normalizeEmail(args[0]);
   if (!email) {
@@ -173,7 +147,6 @@ export async function runCreateAdmin(args: string[]): Promise<number> {
   return 0;
 }
 
-/** `demoer reset-link <email>`: print a password link for an existing account. */
 export async function runResetLink(args: string[]): Promise<number> {
   const email = normalizeEmail(args[0]);
   if (!email) {

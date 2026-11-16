@@ -15,24 +15,12 @@ export interface PageConflict {
   conflict: ConflictResponse
 }
 
-/**
- * Unsaved page edits for one tutorial, held above the editor that produced them.
- *
- * Pages used to autosave, and only the open page existed: switching pages
- * unmounted the editor, and an unmount flush is what wrote the text. With
- * saving made explicit that flush had to go, and with it the only thing keeping
- * a draft alive across a page switch. So the drafts live here, keyed by page id,
- * and the editor became a view onto them.
- *
- * Everything is in memory. A draft does not survive a reload, which is why the
- * caller warns before leaving with unsaved work.
- */
+/** Held above the editor so a draft survives a page switch. In memory only: a draft does not survive a reload, so the caller warns before leaving. */
 export function usePageDrafts(slug: string) {
   const [drafts, setDrafts] = useState<Record<string, PageDraft>>({})
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState<PageConflict | null>(null)
-  // Read by save(), which must see the current drafts without being rebuilt —
-  // and therefore re-triggering effects — on every keystroke.
+  // Read by save(), which must see the current drafts without being rebuilt — and therefore re-triggering effects — on every keystroke.
   const draftsRef = useRef(drafts)
   draftsRef.current = drafts
 
@@ -65,13 +53,7 @@ export function usePageDrafts(slug: string) {
 
   const dirtyIds = Object.keys(drafts).filter((id) => drafts[id]?.dirty)
 
-  /**
-   * Save every changed page, oldest edit first.
-   *
-   * Sequential rather than parallel: each page carries its own revision, and a
-   * failure has to stop the run so the author is told which page it was rather
-   * than being left to guess which of several requests failed.
-   */
+  /** Sequential, not parallel: a failure must stop the run so the author is told which page it was. */
   const save = useCallback(async (): Promise<{ saved: number; conflictedPageId?: string }> => {
     const current = draftsRef.current
     const ids = Object.keys(current).filter((id) => current[id]?.dirty)

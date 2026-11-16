@@ -27,7 +27,6 @@ export const Route = createFileRoute("/login")({
 
 type Banner = { tone: "info" | "success"; text: string } | null;
 
-// Surface a field's first validation error once it's been interacted with.
 function FieldError({ field }: { field: AnyFieldApi }) {
   if (!field.state.meta.isTouched || field.state.meta.errors.length === 0) {
     return null;

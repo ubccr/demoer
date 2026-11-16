@@ -18,8 +18,7 @@ const SessionContext = createContext<SessionContextValue>({
   setActiveSession: () => {},
 })
 
-// Persisted in sessionStorage so the active tutorial stays in the sidebar
-// across in-app navigation and tab reloads (cleared when the tab closes).
+// sessionStorage: survives navigation and reloads, cleared when the tab closes.
 const STORAGE_KEY = "demoer.activeSession"
 
 function loadStoredSession(): ActiveSession | null {
@@ -31,7 +30,7 @@ function loadStoredSession(): ActiveSession | null {
   }
 }
 
-/** Clear the persisted active session. Call from any sign-out path. */
+/** Call from every sign-out path. */
 export function clearStoredActiveSession() {
   try {
     sessionStorage.removeItem(STORAGE_KEY)

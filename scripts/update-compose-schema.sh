@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Refresh the vendored Compose specification schema.
-#
-# Run this by hand. It is deliberately not part of `pnpm build`,
-# scripts/build-sea.sh, or CI: a build that reaches the network cannot run in an
-# air-gapped environment and cannot be reproduced from a clean checkout.
-#
-# It writes the new file and prints the diff. Read the diff, update the commit
-# hash and date in src/lib/schemas/SOURCE.md, then commit.
+# Run by hand. Deliberately not part of the build or CI: a build that fetches from the network is not reproducible from a clean checkout.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,7 +14,7 @@ echo "Fetching the schema from $raw ..."
 curl -fsSL -o "$tmp/compose-spec.json" "$raw/schema/compose-spec.json"
 curl -fsSL -o "$tmp/compose-spec.LICENSE" "$raw/LICENSE"
 
-# Refuse to install anything that is not parseable, or the editor would break.
+# An unparseable schema would break the editor.
 python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$tmp/compose-spec.json"
 
 sha="$(curl -fsSL https://api.github.com/repos/compose-spec/compose-spec/commits/main |

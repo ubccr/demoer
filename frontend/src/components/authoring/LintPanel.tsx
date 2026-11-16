@@ -14,15 +14,7 @@ import {
 
 const ORDER = { error: 0, warning: 1, info: 2 } as const
 
-/**
- * One look per level, and the level is what decides what the author can do:
- * an error stops the save, a warning stops publication, info stops nothing.
- *
- * Shape carries the distinction as well as colour — octagon, triangle, circle —
- * so the three stay apart for a reader who cannot separate red from amber. The
- * accent stripe repeats it a third time, which is what makes a long list
- * scannable without reading every message.
- */
+/** An error stops the save, a warning stops publication, info stops nothing. Shape as well as colour carries the level, for readers who cannot separate red from amber. */
 const SEVERITY = {
   error: {
     label: "Error",
@@ -59,14 +51,10 @@ export function LintPanel({
 }) {
   const sorted = [...findings].sort((a, b) => ORDER[a.severity] - ORDER[b.severity])
   const errors = sorted.filter((f) => f.severity === "error").length
-  // Warnings get their own count because they now stop publication. Showing
-  // only the error count read as "nothing is wrong" on a file that cannot ship.
+  // Warnings get their own count because they stop publication.
   const warnings = sorted.filter((f) => f.severity === "warning").length
 
-  // Only a finding opens the guide from here, and a finding always cites a
-  // section. The header's Help button covers opening it at the top, so this
-  // panel no longer carries a button of its own. `open` is tracked separately
-  // from the section so citing the same section twice still reopens it.
+  // `open` is tracked separately from the section so citing the same section twice still reopens it.
   const [guideOpen, setGuideOpen] = useState(false)
   const [guideSection, setGuideSection] = useState<string | null>(null)
 
@@ -107,8 +95,7 @@ export function LintPanel({
             >
               <s.Icon className={cn("mt-0.5 size-4 shrink-0", s.icon)} aria-hidden />
               <div className="min-w-0">
-                {/* The icon is the only thing carrying the level visually, and
-                    it says nothing to a screen reader. */}
+                {/* The icon carries the level visually but says nothing to a screen reader. */}
                 <span className="sr-only">{s.label}: </span>
                 <p className="text-sm">{f.message}</p>
                 <p className="mt-0.5 font-mono text-xs text-muted-foreground">
@@ -116,9 +103,6 @@ export function LintPanel({
                   {f.doc && (
                     <>
                       {" · "}
-                      {/* The guide is the reasoning behind every rule here, so
-                          it opens in place rather than sending the author to
-                          GitHub and out of the editor. */}
                       <button
                         type="button"
                         onClick={() => openGuide(f.doc!)}

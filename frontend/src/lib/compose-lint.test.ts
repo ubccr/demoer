@@ -1,13 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { lintCompose, hasBlockingErrors } from "@shared/compose-lint"
 
-/**
- * These rules decide what a tutorial may run on the host, so each dangerous
- * shape gets a case that pins its severity: an author is blocked only by an
- * `error`, and a rule that quietly downgrades to `warning` stops being a
- * control. Importing through the `@shared` alias also proves the one canonical
- * implementation is what the browser gets.
- */
+/** Each dangerous shape has a case that pins its severity: a rule that quietly downgrades to `warning` stops blocking authors. */
 
 /** A service with every recommended limit, so a case reports only its own rule. */
 function hardened(extra: Record<string, unknown> = {}) {
@@ -122,10 +116,7 @@ describe("compose lint", () => {
       expect(ids(lint(hardened({ ports: [{ target: 80 }] })))).toEqual(["port-not-loopback"])
     })
 
-    // Host port 0 means "Docker chooses", so it is not fixed. The authoring
-    // guide documented "0:PORT" for years, so files in the wild still use it;
-    // calling it fixed would block a file that runs many sessions concurrently
-    // today. It is still flagged for binding every interface.
+    // Host port 0 means "Docker chooses", so it is not fixed; it is still flagged for binding every interface.
     it("does not call host port 0 fixed", () => {
       expect(ids(lint(hardened({ ports: ["0:22"] })))).toEqual(["port-not-loopback"])
       expect(ids(lint(hardened({ ports: ["127.0.0.1:0:22"] })))).toEqual([])
@@ -281,8 +272,7 @@ describe("compose lint", () => {
       const detached = hardened({ labels: { "demoer.exec": "false" } })
       delete (detached as Record<string, unknown>).tty
       delete (detached as Record<string, unknown>).stdin_open
-      // Paired with an attachable service, since a file where nothing is
-      // attachable is its own error.
+      // Paired with an attachable service, since a file where nothing is attachable is its own error.
       expect(lintCompose({ services: { db: detached, shell: hardened() } })).toEqual([])
     })
 

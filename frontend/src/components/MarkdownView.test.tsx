@@ -8,8 +8,7 @@ function img(markdown: string): HTMLImageElement | null {
 }
 
 describe("MarkdownView", () => {
-  // Tutorial images used to resolve against the reader's URL — ![](x.png) on
-  // /tutorials/<slug> asked for /tutorials/x.png, which nothing serves.
+  // Without the rewrite, ![](x.png) on /tutorials/<slug> asks for /tutorials/x.png, which nothing serves.
   it("points a relative image at the tutorial's asset route", () => {
     expect(img("![d](containers_images.PNG)")).toHaveAttribute(
       "src",
@@ -33,8 +32,7 @@ describe("MarkdownView", () => {
   })
 
   it("never rewrites a dangerous scheme into an app-origin URL", () => {
-    // react-markdown's urlTransform drops these; the rewrite must not resurrect
-    // them by treating a rejected src as a relative asset name.
+    // react-markdown's urlTransform drops these; the rewrite must not resurrect them by treating a rejected src as a relative asset name.
     for (const src of ["javascript:alert(1)", "data:image/png;base64,iVBORw0KGgo="]) {
       const el = img(`![d](${src})`)
       expect(el?.getAttribute("src") ?? "").toBe("")
@@ -42,8 +40,7 @@ describe("MarkdownView", () => {
   })
 
   it("renders raw HTML as inert text", () => {
-    // rehype-raw is deliberately absent. If it is ever added without
-    // rehype-sanitize, this test fails and says why.
+    // rehype-raw is deliberately absent. If it is ever added without rehype-sanitize, this test fails and says why.
     const { container } = render(
       <MarkdownView slug="demo">{`<img src=x onerror=alert(1)>`}</MarkdownView>,
     )

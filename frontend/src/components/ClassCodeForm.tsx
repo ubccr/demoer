@@ -14,11 +14,6 @@ export function normalizeCode(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, CODE_LENGTH)
 }
 
-/**
- * The invite-code OTP entry + join flow used on the /login route.
- * Pass `initialCode` (e.g. from a one-click link) and `autoSubmit` to have a
- * complete code submitted automatically on mount.
- */
 export function ClassCodeForm({
   initialCode,
   autoSubmit = false,
@@ -47,9 +42,7 @@ export function ClassCodeForm({
       toast.success(res.resumed ? `Welcome back, ${res.displayName}` : `Joined ${res.className} as ${res.displayName}`)
       navigate({ to: "/tutorials" })
     } catch (err) {
-      // A closed roster, an ended class and a rate limit each have their own
-      // message worth showing — falling back to "invalid code" would send a
-      // student hunting for a typo that isn't there.
+      // A closed roster, an ended class and a rate limit each get their own message; "invalid code" would send a student hunting for a typo.
       let msg = "Could not join class"
       if (err instanceof ApiError) {
         if (err.status === 404) msg = "Invalid or expired invite code"
@@ -62,7 +55,6 @@ export function ClassCodeForm({
     }
   }
 
-  // If arriving via a one-click link with a full code, submit it automatically.
   useEffect(() => {
     if (!autoSubmit || autoSubmitted.current) return
     const prefilled = normalizeCode(initialCode ?? "")

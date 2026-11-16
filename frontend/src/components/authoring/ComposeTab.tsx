@@ -61,8 +61,7 @@ function LoadedComposeTab({
     canOverride: boolean
   } | null>(null)
 
-  // The schema is ~75 KB, so it is loaded only when this tab is opened rather
-  // than shipped in the entry bundle.
+  // About 75 KB, so it is loaded when this tab opens instead of shipped in the entry bundle.
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -74,8 +73,7 @@ function LoadedComposeTab({
       try {
         setSchemaExt(mod.yamlSchema(schema as object) as Extension[])
       } catch {
-        // Schema intelligence is a convenience; the demoer rules below are what
-        // actually gate a save, so losing it must not break the editor.
+        // The schema is a convenience; losing it must not break the editor.
       }
     })()
     return () => {
@@ -83,9 +81,7 @@ function LoadedComposeTab({
     }
   }, [])
 
-  // Set immediately before an override save, and consumed by the next request.
-  // A ref rather than state: it has to be readable by the save that follows in
-  // the same tick, and it must never cause a render of its own.
+  // A ref, not state: the save that follows in the same tick must read it, and it must not cause a render.
   const acknowledgeRef = useRef<string[] | null>(null)
 
   const persist = useCallback(
@@ -115,9 +111,7 @@ function LoadedComposeTab({
         void reload()
         return res.rev
       } catch (err) {
-        // Reporting the outcome belongs here, not at the call site: the binding
-        // swallows a rejected save to keep its own state machine simple, so a
-        // caller awaiting binding.save() cannot tell success from failure.
+        // Reported here because the binding swallows a rejected save, so a caller awaiting binding.save() cannot tell success from failure.
         if (err instanceof ApiError && err.status === 422 && isLintBlock(err.body)) {
           setLint(err.body.lint)
           setBlocked({ findings: err.body.blocking, canOverride: err.body.canOverride })
@@ -149,31 +143,14 @@ function LoadedComposeTab({
 
   const extensions = useMemo(() => schemaExt, [schemaExt])
 
-  /**
-   * Re-run the checks as the author types.
-   *
-   * The panel used to show whatever the last save returned, so an author fixing
-   * a finding had to save to learn whether they had fixed it — and the save is
-   * the thing the findings can block. Running the same rules locally closes
-   * that loop. The server still lints on save and its answer wins; these two
-   * agree because they are the same module.
-   *
-   * Debounced rather than per-keystroke: half-typed YAML parses as nonsense,
-   * and a panel that flashes "not valid YAML" between keys is noise.
-   */
+  /** Debounced: half-typed YAML does not parse, and a panel flashing "not valid YAML" between keys is noise. The server lints again on save and its answer wins. */
   useEffect(() => {
     const text = binding.initialDoc
     const timer = setTimeout(() => setLint(lintComposeText(text, doc.primaryService)), 350)
     return () => clearTimeout(timer)
   }, [binding.initialDoc, doc.primaryService])
 
-  // persist reports the outcome; this only has to not throw past React.
-  //
-  // force: the checks run on the server, on save, so a file nobody has typed in
-  // has to be sent for them to run at all. Without it, pressing Save on a
-  // tutorial imported from disk with an error in it did nothing — no request, no
-  // dialog, no message — and the same silence looked like the override being
-  // withheld from the account that happened to be signed in.
+  // force: the checks run on the server on save, so an untouched file (one imported from disk with an error) must still be sent.
   const save = () => void binding.save({ force: true })
 
   const saveAnyway = () => {
@@ -200,8 +177,7 @@ function LoadedComposeTab({
   }
 
   const blocking = lint.filter((f) => f.severity === "error")
-  // Warnings stop nothing here — they stop publication, which is the one place
-  // the author needs to be told about them before they get there.
+  // Warnings do not stop a save; they stop publication.
   const warnings = lint.filter((f) => f.severity === "warning")
 
   return (
@@ -267,8 +243,7 @@ function LoadedComposeTab({
 
         {doc.editable && (
           <div className="flex items-center gap-3">
-            {/* Explicit rather than autosaved: every save rewrites the file that
-                decides what runs on the host. */}
+            {/* Explicit, not autosaved: every save rewrites the file that decides what runs on the host. */}
             <Button onClick={save} disabled={binding.status === "saving"}>
               {binding.status === "saving" ? "Saving…" : "Save compose file"}
             </Button>
@@ -314,8 +289,7 @@ function LoadedComposeTab({
       <ConflictDialog
         conflict={binding.conflict}
         theirText={String(binding.conflict?.current.text ?? "")}
-        // initialDoc tracks the live local text, so this is what a failed save
-        // was carrying.
+        // initialDoc tracks the live local text.
         mineText={binding.initialDoc}
         language="yaml"
         onKeepMine={binding.keepMine}

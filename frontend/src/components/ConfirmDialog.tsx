@@ -20,8 +20,7 @@ interface ConfirmDialogProps {
   onConfirm: () => void | Promise<void>
 }
 
-// Reusable confirmation dialog. The async work runs after the dialog closes;
-// the caller surfaces success/failure (e.g. via a toast).
+// The async work runs after the dialog closes; the caller reports the outcome.
 export function ConfirmDialog({
   trigger,
   title,

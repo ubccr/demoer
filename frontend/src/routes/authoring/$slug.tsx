@@ -46,8 +46,7 @@ const searchSchema = z.object({
   doc: z.string().optional().catch(undefined),
 })
 
-// Annotated on every navigate() updater below: a relative `to: "."` does not
-// resolve the route's search type, leaving the callback parameter implicitly any.
+// Annotated on every navigate() updater below: a relative `to: "."` does not resolve the route's search type, leaving the callback parameter implicitly any.
 type Search = z.infer<typeof searchSchema>
 
 export const Route = createFileRoute("/authoring/$slug")({
@@ -57,8 +56,7 @@ export const Route = createFileRoute("/authoring/$slug")({
     if (!session?.user) throw redirect({ to: "/login" })
     if (!canTeach(session.user)) throw redirect({ to: "/" })
   },
-  // Annotated rather than inferred: the component below reads Route.useLoaderData(),
-  // which makes the inference circular and silently degrades it to `any`.
+  // Annotated rather than inferred: the component below reads Route.useLoaderData(), which makes the inference circular and silently degrades it to `any`.
   loader: async ({ params }): Promise<AuthoringDetail> =>
     apiFetch<AuthoringDetail>(`/authoring/tutorials/${params.slug}`),
   component: AuthoringEditor,
@@ -68,8 +66,7 @@ function AuthoringEditor() {
   const { slug } = Route.useParams()
   const { tab, doc } = Route.useSearch()
   const navigate = useNavigate()
-  // The state type is pinned explicitly: Route.useLoaderData() does not carry the
-  // loader's return type through to here, and everything below reads `detail`.
+  // The state type is pinned explicitly: Route.useLoaderData() does not carry the loader's return type through to here, and everything below reads `detail`.
   const [detail, setDetail] = useState<AuthoringDetail>(Route.useLoaderData())
 
   const reload = useCallback(
@@ -156,15 +153,13 @@ function AuthoringEditor() {
   }
 
   const { data: session } = authClient.useSession()
-  // Whether the Container tab exists at all. The server enforces the same rule
-  // independently; this only avoids offering something that would be refused.
+  // The server enforces the same rule; this only avoids offering something that would be refused.
   const [capabilities, setCapabilities] = useState<Capabilities | undefined>()
   const [helpOpen, setHelpOpen] = useState(false)
   useEffect(() => {
     apiFetch<MeResponse>("/me").then((m) => setCapabilities(m.capabilities)).catch(() => {})
   }, [])
-  // The document key mirrors the server's vocabulary: a page id when editing a
-  // page, otherwise the tab name.
+  // The document key mirrors the server's vocabulary: a page id when editing a page, otherwise the tab name.
   const presenceDoc = tab === "pages" && activeId ? `page:${activeId}` : tab
   const presence = usePresence(slug, presenceDoc)
 
@@ -188,8 +183,7 @@ function AuthoringEditor() {
     }
   }
 
-  // Drafts are in memory only, so a reload loses them. The browser decides the
-  // wording; all we can do is ask it to intervene.
+  // Drafts are in memory only, so a reload loses them; ask the browser to warn.
   useEffect(() => {
     if (dirtyCount === 0) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -281,8 +275,7 @@ function AuthoringEditor() {
                 Add
               </Button>
             </div>
-            {/* One save for every page. Pages used to autosave; they no longer
-                do, so this is the only thing that writes them. */}
+            {/* The only thing that writes pages: there is no autosave. */}
             <div className="flex items-center gap-2 border-y border-border px-4 py-2">
               <Button size="sm" onClick={savePages} disabled={drafts.saving || dirtyCount === 0}>
                 {drafts.saving ? "Saving…" : "Save pages"}
@@ -332,8 +325,7 @@ function AuthoringEditor() {
                       }
                     />
                     <DropdownMenuContent align="end">
-                      {/* Up/down rather than drag: keyboard-accessible without a
-                          dnd library, and tutorials have only a few pages. */}
+                      {/* Up/down rather than drag: keyboard-accessible without a dnd library, and tutorials have only a few pages. */}
                       <DropdownMenuGroup>
                         <DropdownMenuItem disabled={i === 0} onClick={() => movePage(p.id, -1)}>
                           <ArrowUpIcon className="size-4" />
@@ -389,8 +381,7 @@ function AuthoringEditor() {
           </TabsContent>
         )}
 
-        {/* Keyed on the tutorial so switching tutorials refetches rather than
-            showing the previous one's versions for a frame. */}
+        {/* Keyed on the tutorial so switching tutorials refetches rather than showing the previous one's versions for a frame. */}
         <TabsContent value="history" className="mt-3 min-h-0 flex-1 overflow-hidden">
           <HistoryTab key={slug} slug={slug} detail={detail} />
         </TabsContent>
@@ -436,8 +427,6 @@ function AuthoringEditor() {
         </TabsContent>
       </Tabs>
 
-      {/* Opens on the authoring guide; the security guide is a tab away, and is
-          what the compose editor's findings link straight into. */}
       <DocsDialog
         open={helpOpen}
         doc="writing-tutorials"
@@ -445,8 +434,7 @@ function AuthoringEditor() {
         onOpenChange={setHelpOpen}
       />
 
-      {/* Raised by "Save pages" when one page lost the revision race. The pages
-          saved before it were written; only this one is still pending. */}
+      {/* Raised by "Save pages" when one page lost the revision race; pages saved before it were written. */}
       <ConflictDialog
         conflict={drafts.conflict?.conflict ?? null}
         theirText={String(drafts.conflict?.conflict.current.content ?? "")}
@@ -460,8 +448,7 @@ function AuthoringEditor() {
   )
 }
 
-// A 409 here means the page list moved under us rather than a text clash, so the
-// fix is always "reload and retry" rather than a merge dialog.
+// A 409 here means the page list moved under us rather than a text clash, so the fix is always "reload and retry" rather than a merge dialog.
 function conflictAwareMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
     if (err.status === 409) return "Someone else changed this tutorial. Reloading."

@@ -9,24 +9,16 @@ import { recordEvent } from "./events.js";
 
 const PENDING_MESSAGE = "Your account is awaiting administrator approval.";
 
-// Whether session cookies get the Secure flag. This used to test
-// NODE_ENV === "production", but nothing sets NODE_ENV — not the image,
-// not either env example — so it was false in real installs and
-// deployments served session cookies without Secure. The deployment URL is the
-// honest signal: if users reach the app over https, its cookie is https-only.
-// Plain-http deployments (the packaged default) are unaffected, since a Secure
-// cookie would simply never be stored there.
+// Secure cookies follow the public URL, not NODE_ENV, which nothing in a real install sets.
 const PUBLIC_URL = process.env.BETTER_AUTH_URL || process.env.FRONTEND_URL || "";
 const USE_SECURE_COOKIES = PUBLIC_URL.startsWith("https://");
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
-  // No sendResetPassword: demoer sends no email, so the public "forgot
-  // password" request stays off. Links come from admin-bootstrap.ts instead and
-  // finish through the stock /reset-password endpoint.
+  // sendResetPassword is left unset on purpose: that keeps the public request-password-reset endpoint disabled.
   emailAndPassword: { enabled: true, revokeSessionsOnPasswordReset: true },
   session: {
-    // 24 hours (seconds). Class expiry is enforced separately (see classes.ts sweeper).
+    // 24 hours. Class expiry is enforced separately by the classes.ts sweeper.
     expiresIn: 60 * 60 * 24,
   },
   trustedOrigins: [process.env.FRONTEND_URL || "http://localhost:3000"],
@@ -46,10 +38,6 @@ export const auth = betterAuth({
       create: {
         before: async (userData) => {
           const isAnon = userData.isAnonymous === true;
-          // Anonymous accounts are "student" (class-scoped) and auto-enabled.
-          // Every other registration is a "user" (full tutorial access) banned
-          // until an admin approves it. Registering never grants admin: that
-          // account comes from admin-bootstrap.ts.
           return {
             data: {
               ...userData,
@@ -64,9 +52,7 @@ export const auth = betterAuth({
     },
     session: {
       create: {
-        // Block session creation (sign-up and sign-in) for banned/unapproved
-        // accounts. Mirrors the admin plugin's sign-in ban check, but also
-        // covers the auto-sign-in that happens right after registration.
+        // Also covers the auto sign-in right after registration, which the admin plugin's ban check misses.
         before: async (sessionData) => {
           const [u] = await db
             .select({
@@ -85,8 +71,7 @@ export const auth = betterAuth({
           }
           return { data: sessionData };
         },
-        // A new session row is created on every sign-in (and the auto sign-in
-        // after registration) — the closest thing to a "user joined" signal.
+        // A new session row is created on every sign-in (and the auto sign-in after registration) — the closest thing to a "user joined" signal.
         after: async (session) => {
           recordEvent({ type: "user.join", userId: session.userId });
         },
@@ -110,8 +95,7 @@ export function isAdmin(
   return user?.role === "admin";
 }
 
-// Class-scoped accounts (anonymous join). Only these are limited to a class's
-// tutorials; registered users/teachers/admins see everything.
+// Class-scoped accounts (anonymous join). Only these are limited to a class's tutorials; registered users/teachers/admins see everything.
 export function isStudent(
   user:
     | { role?: string | null; isAnonymous?: boolean | null }

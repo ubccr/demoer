@@ -20,9 +20,7 @@ import {
 } from "./tutorial-store.js"
 import { sniffAssetType, sanitizeAssetName } from "./asset-types.js"
 
-// Assets are copied into SQLite, so a large one is a real cost. Tutorial images
-// are screenshots and diagrams; anything past this is a build artefact that
-// belongs in the container directory, not in a page.
+// Assets are copied into SQLite, so size is a real cost; anything larger belongs in the container directory.
 const MAX_IMPORT_ASSET_BYTES = 2 * 1024 * 1024
 
 export interface ImportOptions {
@@ -103,8 +101,7 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
 
   const pages = readDiskPages(slug)
 
-  // Collect assets before touching the database so a rejected file does not
-  // leave a half-imported tutorial behind.
+  // Collect assets before touching the database so a rejected file does not leave a half-imported tutorial behind.
   const assets: { name: string; data: Buffer; contentType: string; sha256: string }[] = []
   const skippedAssets: SkippedAsset[] = []
   for (const file of listDiskPageFiles(slug)) {
@@ -159,8 +156,7 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
     tags: config.tags ?? [],
     primaryService: config.primary || "",
     composeText,
-    // The file on disk *is* the source here, so it is already in sync — record
-    // the hash without writing anything back.
+    // The file on disk *is* the source here, so it is already in sync — record the hash without writing anything back.
     composeMirrorHash: composeHash,
     status: opts.publish ? "published" : "draft",
   })
@@ -200,7 +196,6 @@ export function importContent(opts: ImportOptions = {}): ImportResult[] {
   })
 }
 
-/** Human-readable report for the CLI. */
 export function formatImportResults(results: ImportResult[], opts: ImportOptions): string {
   const lines: string[] = []
   lines.push(`Content directory: ${getContentDir()}`)
@@ -233,7 +228,6 @@ export function formatImportResults(results: ImportResult[], opts: ImportOptions
   return lines.join("\n")
 }
 
-/** Parse the `demoer import-content [...]` argv tail. */
 export function parseImportArgs(argv: string[]): ImportOptions {
   const opts: ImportOptions = {}
   for (let i = 0; i < argv.length; i++) {

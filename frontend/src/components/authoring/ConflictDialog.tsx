@@ -3,18 +3,7 @@ import { Button } from "@/components/ui/button"
 import { DiffView } from "./DiffView"
 import type { ConflictResponse } from "@/types"
 
-/**
- * Shown when a save is rejected because someone else changed the document
- * first. The server sends its current version inside the 409, so both options
- * can be offered without another request.
- *
- * The two versions are shown as a diff rather than as their full text: the
- * choice on offer is "overwrite their work", and nobody can make that call by
- * reading two documents side by side and spotting the difference by eye.
- *
- * Their version is the baseline and the reader's own text is the document, so
- * the diff reads as what "Keep mine and overwrite" would do to what is stored.
- */
+/** The 409 carries the server's version, so both choices need no further request. Their version is the baseline, so the diff reads as what "Keep mine and overwrite" would do. */
 export function ConflictDialog({
   conflict,
   theirText,

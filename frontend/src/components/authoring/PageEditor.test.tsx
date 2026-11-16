@@ -45,11 +45,7 @@ function Harness({ pageId, onDirty }: { pageId: string; onDirty?: (n: number) =>
 describe("PageEditor", () => {
   beforeEach(() => vi.restoreAllMocks())
 
-  /**
-   * Regression test, carried over from when the editor owned its own text: it
-   * mounted while the fetch was still in flight and seeded with "", then never
-   * re-seeded. Every page opened blank while the API returned it correctly.
-   */
+  /** Regression: the editor mounted while the fetch was in flight, seeded with "" and never re-seeded, so every page opened blank. */
   it("shows the fetched content once loading finishes", async () => {
     mockFetch()
     render(<Harness pageId="page-1" />)
@@ -82,14 +78,7 @@ describe("PageEditor", () => {
     expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument()
   })
 
-  // Typing no longer saves anything, so the only evidence a keystroke reached
-  // the store is the dirty count.
-  //
-  // fireEvent rather than userEvent.type: jsdom gives every element a zero-sized
-  // box at the origin, so a coordinate-based click lands on whichever element is
-  // last painted there — here the resize handle between the editor and the
-  // preview — and the input never receives focus. A change event is what a
-  // controlled input actually reacts to.
+  // fireEvent, not userEvent.type: jsdom gives every element a zero-sized box at the origin, so a coordinate click lands on the resize handle and the input never gets focus.
   it("marks the page unsaved when the title is edited, without saving", async () => {
     const spy = mockFetch()
     let dirty = 0
@@ -100,7 +89,7 @@ describe("PageEditor", () => {
       target: { value: "Intro edited" },
     })
     await waitFor(() => expect(dirty).toBe(1))
-    // One GET for the page, and nothing else. Autosave used to POST here.
+    // One GET for the page and no POST.
     expect(
       spy.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST"),
     ).toHaveLength(0)

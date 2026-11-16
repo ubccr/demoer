@@ -7,13 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 
-// Where a one-time link from the server lands (first-start admin setup, or
-// `demoer reset-link`). The token is in the URL fragment so it never reaches a
-// server log.
 export const Route = createFileRoute("/set-password")({
   component: Page,
 });
 
+// The token is in the fragment, not the query, so it never reaches a server log.
 function readToken(): string {
   return new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ?? "";
 }

@@ -1,13 +1,7 @@
-/**
- * WebSocket close code meaning the container behind a terminal is not running.
- *
- * Mirrors WS_CONTAINER_DEAD in backend/types.ts. Unlike 1011 this is terminal:
- * retrying cannot help until the compose file is fixed, so the client stops and
- * shows the close reason instead of backing off ten times in silence.
- */
+/** Mirrors WS_CONTAINER_DEAD in backend/types.ts. Terminal, unlike 1011: the client stops retrying and shows the close reason. */
 export const WS_CONTAINER_DEAD = 4004
 
-/** Aggregate container state for a session. Mirrors backend/types.ts. */
+/** Mirrors backend/types.ts. */
 export type SessionHealth = "healthy" | "degraded" | "suspended" | "down" | "unknown"
 
 export interface SessionContainerInfo {
@@ -71,7 +65,6 @@ export interface SessionCheckResponse {
   status?: SessionStatusValue
 }
 
-// A live session belonging to the current user (GET /api/sessions/mine).
 export interface ActiveSessionSummary {
   id: string
   slug: string
@@ -80,7 +73,6 @@ export interface ActiveSessionSummary {
   proxyConfig: ProxyConfig
 }
 
-// --- Status (admin) types ---
 export interface ContainerStatus {
   id: string
   name: string
@@ -136,7 +128,6 @@ export interface StatusResponse {
   generatedAt: number
 }
 
-// --- Activity events (admin) ---
 export type ActivityEventType =
   | "user.join"
   | "tutorial.start"
@@ -171,15 +162,13 @@ export interface EventsResponse {
   generatedAt: number
 }
 
-// --- Classes ---
 export interface ClassSummary {
   id: string
   name: string
   inviteCode: string
   tutorialSlugs: string[]
   status: "active" | "ended"
-  // Whether the invite code still admits new students. Students already
-  // enrolled keep their access when this is false.
+  // Whether the invite code still admits new students. Students already enrolled keep their access when this is false.
   joinOpen: boolean
   createdAt: string
   expiresAt: string
@@ -214,10 +203,7 @@ export interface AuthoringLimits {
   maxTutorialsPerAuthor: number
 }
 
-/**
- * What the server will let this user do. Purely for hiding UI that would fail —
- * every route enforces its own rules and never trusts these values back.
- */
+/** Only for hiding UI that would fail; every route enforces its own rules. */
 export interface Capabilities {
   canAuthor: boolean
   canEditCompose: boolean
@@ -232,8 +218,6 @@ export interface MeResponse {
   activeClass: { id: string; name: string; expiresAt: string; displayName: string } | null
   capabilities?: Capabilities
 }
-
-// --- Authoring ---
 
 export type AuthoringStatus = "draft" | "published" | "disk"
 
@@ -286,7 +270,6 @@ export interface AuthoringDetail extends AuthoringSummary {
   mirror: { state: string; present: boolean; size: number | null }
 }
 
-/** One saved version of a page or the compose file, for the History tab. */
 export interface RevisionSummary {
   id: string
   rev: number
@@ -343,11 +326,7 @@ export interface ConflictResponse {
   current: Record<string, unknown> & { rev: number }
 }
 
-/**
- * A compose save refused because the lint found errors. `blocking` is the
- * subset that stopped it; `lint` is everything, so the findings panel can be
- * refreshed from the same response.
- */
+/** `blocking` is the subset that stopped the save; `lint` is everything. */
 export interface LintBlockResponse {
   error: string
   code: "lint_errors"

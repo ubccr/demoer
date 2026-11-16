@@ -13,17 +13,10 @@ export type PresenceMap = Record<string, PresencePeer[]>
 
 const HEARTBEAT_MS = 15_000
 
-/**
- * Who else has this tutorial open, and where they are in it.
- *
- * One EventSource per tutorial carrying every document, not one per page:
- * browsers allow roughly six connections per origin and the sidebar already
- * holds one open for session events.
- */
+/** One EventSource per tutorial, not per page: browsers allow about six connections per origin and the sidebar already holds one. */
 export function usePresence(slug: string, doc: string): PresenceMap {
   const [peers, setPeers] = useState<PresenceMap>({})
-  // The current document is read by the heartbeat timer, which must not be torn
-  // down and rebuilt every time the author switches page.
+  // The current document is read by the heartbeat timer, which must not be torn down and rebuilt every time the author switches page.
   const docRef = useRef(doc)
   docRef.current = doc
 
@@ -55,8 +48,7 @@ export function usePresence(slug: string, doc: string): PresenceMap {
     return () => {
       clearInterval(timer)
       source.close()
-      // Say goodbye so other viewers lose the avatar at once rather than after
-      // the 45s TTL expires.
+      // Say goodbye so other viewers lose the avatar at once rather than after the 45s TTL expires.
       void fetch(`/api/authoring/tutorials/${slug}/presence`, {
         method: "POST",
         credentials: "include",

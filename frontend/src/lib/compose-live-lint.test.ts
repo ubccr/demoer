@@ -1,12 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { lintComposeText } from "./compose-live-lint"
 
-/**
- * The browser copy of the checks. The rules are the backend's module, so these
- * cases cover the parsing wrapper rather than the rules: what the author sees
- * while typing must match what the save will say, including for the awkward
- * inputs an editor produces mid-edit.
- */
+/** These cover the parsing wrapper, not the rules, which are the backend's module. */
 const OK = `
 services:
   shell:
@@ -44,8 +39,7 @@ describe("lintComposeText", () => {
     ])
   })
 
-  // Clearing the editor to start again is a normal thing to do, and must not
-  // be reported as broken syntax.
+  // Clearing the editor to start again is a normal thing to do, and must not be reported as broken syntax.
   it("treats empty text as an empty document, not as broken YAML", () => {
     for (const empty of ["", "   ", "\n\n"]) {
       const ids = lintComposeText(empty, "").map((f) => f.id)
@@ -61,8 +55,7 @@ describe("lintComposeText", () => {
     expect(lintComposeText(yaml, "shell").map((f) => f.id)).not.toContain("primary-not-attachable")
   })
 
-  // Not a security control — the server lints again — but an alias bomb would
-  // otherwise expand inside the tab the author is typing in.
+  // Not a security control — the server lints again — but an alias bomb would otherwise expand inside the tab the author is typing in.
   it("refuses to expand an alias bomb", () => {
     const bomb =
       "services:\n" + Array.from({ length: 200 }, (_, i) => `  a${i}: &a${i} {x: *a${i > 0 ? i - 1 : 0}}`).join("\n")

@@ -3,14 +3,7 @@ import type { Extension } from "@codemirror/state"
 import { ApiError } from "@/lib/api"
 import { isConflict, type ConflictResponse } from "@/types"
 
-/**
- * The seam between an editor and whatever owns its text.
- *
- * `CodeMirrorEditor` consumes only this — never a `value`/`onChange` pair. That
- * is what makes collaborative editing a drop-in later: a Yjs binding returns
- * `controlled: false` plus `extensions: [yCollab(ytext, awareness)]`, the CRDT
- * owns the document, and the editor component itself does not change.
- */
+/** `CodeMirrorEditor` consumes only this, never a `value`/`onChange` pair, so a CRDT binding can own the document later without changing the editor. */
 export interface EditorBinding {
   /** Extensions to merge into the editor. Empty in revision mode. */
   extensions: Extension[]
@@ -23,11 +16,7 @@ export interface EditorBinding {
   dirty: boolean
   rev: number
   conflict: ConflictResponse | null
-  /**
-   * Persist now. `force` sends even when nothing was typed — what a manual Save
-   * button means, and the only way a check that runs on save is reachable for a
-   * document the author has not edited.
-   */
+  /** `force` sends even when nothing was typed: the only way to reach a check that runs on save for an untouched document. */
   save: (opts?: { force?: boolean }) => Promise<void>
   /** Re-base on the server's version, discarding local text. */
   takeTheirs: () => void
@@ -38,15 +27,7 @@ export interface EditorBinding {
 
 export type SaveStatus = "clean" | "editing" | "saving" | "saved" | "conflict" | "error"
 
-/**
- * A binding over text somebody else owns.
- *
- * The editor component takes only an EditorBinding, so a caller that keeps the
- * text elsewhere — the page drafts store, which has to outlive the mounted
- * editor so switching pages does not discard unsaved work — needs this shape
- * without any of the saving. Saving, revisions and conflicts belong to whoever
- * holds the text.
- */
+/** For callers that keep the text elsewhere, such as the page drafts store. Saving, revisions and conflicts belong to whoever holds the text. */
 export function useControlledBinding(value: string, onChange: (next: string) => void): EditorBinding {
   const noop = useCallback(() => {}, [])
   const save = useCallback(async () => {}, [])
@@ -66,8 +47,7 @@ export function useControlledBinding(value: string, onChange: (next: string) => 
   }
 }
 
-// Stable identity: CodeMirrorEditor memoises on `binding.extensions`, and a new
-// array each render would rebuild the editor, losing the selection and undo.
+// Stable identity: CodeMirrorEditor memoises on `binding.extensions`, and a new array each render would rebuild the editor, losing the selection and undo.
 const EMPTY_EXTENSIONS: Extension[] = []
 
 export interface RevisionBindingOptions {
@@ -84,13 +64,7 @@ export interface RevisionBindingOptions {
 
 const DEFAULT_AUTOSAVE_MS = 1500
 
-/**
- * Optimistic concurrency binding: local text plus the revision it was based on.
- *
- * Saves are debounced and serialised through a single promise chain per
- * document — two debounced saves racing each other would otherwise conflict
- * with themselves, which is both confusing and entirely self-inflicted.
- */
+/** Saves are serialised through one promise chain per document, or two debounced saves would conflict with each other. */
 export function useRevisionBinding(opts: RevisionBindingOptions): EditorBinding {
   const { docKey, initialDoc, initialRev, save: persist, readConflictDoc } = opts
   const autosaveMs = opts.autosaveMs ?? DEFAULT_AUTOSAVE_MS
@@ -100,8 +74,7 @@ export function useRevisionBinding(opts: RevisionBindingOptions): EditorBinding 
   const [status, setStatus] = useState<SaveStatus>("clean")
   const [conflict, setConflict] = useState<ConflictResponse | null>(null)
 
-  // Refs mirror state so the debounce timer and the save chain read current
-  // values without being re-created on every keystroke.
+  // Refs mirror state so the debounce timer and the save chain read current values without being re-created on every keystroke.
   const docRef = useRef(doc)
   const revRef = useRef(rev)
   const dirtyRef = useRef(false)
@@ -159,10 +132,7 @@ export function useRevisionBinding(opts: RevisionBindingOptions): EditorBinding 
       dirtyRef.current = true
       setStatus((s) => (s === "conflict" ? s : "editing"))
       if (timerRef.current) clearTimeout(timerRef.current)
-      // A non-positive interval means the document is saved explicitly, by a
-      // button. Scheduling a 0ms timer instead — which is what `0 ?? default`
-      // used to produce — turned every keystroke in the compose editor into a
-      // POST to a route that allows 30 a minute.
+      // A non-positive interval means explicit saves only. A 0ms timer would turn every keystroke into a POST.
       if (autosaveMs > 0) {
         timerRef.current = setTimeout(() => runSave(docRef.current), autosaveMs)
       }

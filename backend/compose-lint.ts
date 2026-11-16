@@ -1,20 +1,4 @@
-/**
- * Compose file checks for tutorial authors.
- *
- * IMPORTANT: this module must import nothing but types.
- *
- * It is the canonical implementation for both sides — the backend imports it
- * directly, the browser through a Vite alias — so it cannot depend on `fs`, on
- * js-yaml, or on any browser API. It takes an already-parsed plain object and
- * reports findings by JSON path (`services.web.ports[0]`); each side maps those
- * paths to positions with its own parser.
- *
- * The rules come from docs/SECURE-TUTORIALS.md, which until now was the only
- * control: nothing in demoer inspected a compose file, so a tutorial that hands
- * the host to the learner started and looked correct. These checks do not make
- * an unsafe compose file safe — they make the known-dangerous shapes visible at
- * the moment someone writes one.
- */
+/** This module must import nothing but types: the browser loads it through a Vite alias, so it cannot depend on `fs`, js-yaml or any browser API. Findings are reported by JSON path. */
 
 export type LintSeverity = "error" | "warning" | "info";
 
@@ -45,42 +29,15 @@ function str(v: unknown): string {
 
 const HOST_NAMESPACE_KEYS = ["pid", "ipc", "uts", "cgroup"] as const;
 
-/**
- * The capabilities Docker grants every container that no tutorial needs.
- *
- * Docker's default set has fourteen. Ten of them let a process act as root
- * inside its own container, which is what an image that starts sshd or drops
- * privileges with gosu needs. These four reach further:
- *
- * - NET_RAW  — raw and packet sockets. Sessions share a bridge network, so this
- *              is one learner spoofing ARP or DNS at another. The most valuable
- *              of the four, and the least obvious, because it is on by default.
- * - MKNOD    — create device nodes. Half of a host-disk escape, and no tutorial
- *              workload makes devices.
- * - SETFCAP  — set file capabilities. On a shared writable mount this plants a
- *              binary that carries privilege of its own.
- * - FSETID   — keep setuid and setgid bits through chmod and chown of a file
- *              you do not own. It exists to keep a setuid binary alive.
- *
- * Dropping these four costs an author nothing: no image needs them to start.
- */
+/** The four default capabilities that reach beyond the container: NET_RAW (spoof ARP or DNS on the shared bridge), MKNOD (device nodes), SETFCAP (plant a privileged binary on a shared mount), FSETID (keep setuid bits). No image needs them to start. */
 const MUST_DROP_CAPS = ["NET_RAW", "MKNOD", "SETFCAP", "FSETID"] as const;
 
-/**
- * Host port `0` asks Docker to choose, exactly as an empty host port does, so it
- * is not a fixed port. The authoring guide documented `"0:PORT"` for years, and
- * shipped tutorials use it, so calling it fixed would be both wrong and a block
- * on files that already work.
- */
+/** Host port `0` asks Docker to choose, like an empty host port, so it is not fixed. Shipped tutorials use `"0:PORT"`. */
 function isFixedHostPort(hostPort: string): boolean {
   return hostPort !== "" && hostPort !== "0";
 }
 
-/**
- * A published port is safe only when it binds loopback and lets Docker pick the
- * host port. `"127.0.0.1::80"` is right; `"8080:80"` collides on the second
- * concurrent session, and `"0.0.0.0::80"` or a bare `"80"` exposes the host.
- */
+/** Safe only when it binds loopback and lets Docker pick the host port: `"127.0.0.1::80"`. `"8080:80"` collides on a second session; `"0.0.0.0::80"` or a bare `"80"` exposes the host. */
 function lintPort(entry: unknown, path: string, out: LintFinding[]): void {
   // Long form: { target, published, host_ip, mode }
   if (isDict(entry)) {
@@ -239,8 +196,7 @@ function lintVolume(entry: unknown, path: string, out: LintFinding[]): void {
       id: "writable-bind-mount",
       severity: "warning",
       path,
-      // Every session of a tutorial mounts the same directory, so a write by
-      // one learner is visible to all the others.
+      // Every session of a tutorial mounts the same directory, so a write by one learner is visible to all the others.
       message: `${source} is mounted writable and is shared by every session of this tutorial. Add :ro unless learners must write to it.`,
       doc: "6",
     });
@@ -329,7 +285,7 @@ function lintService(name: string, svc: unknown, out: LintFinding[]): boolean {
     lintVolume(v, `${base}.volumes[${i}]`, out),
   );
 
-  // Resource limits. Compose accepts either the short keys or deploy.resources.
+  // Compose accepts either the short keys or deploy.resources.
   const deployLimits =
     isDict(svc.deploy) &&
     isDict(svc.deploy.resources) &&
@@ -369,11 +325,7 @@ function lintService(name: string, svc: unknown, out: LintFinding[]): boolean {
 
   const capDrop = asArray(svc.cap_drop).map((c) => str(c).toUpperCase());
   if (!capDrop.includes("ALL")) {
-    // `cap_drop: [ALL]` is the stronger setting, and it satisfies this rule. But
-    // it is not what the rule asks for: dropping everything makes the author
-    // find out, one failed start at a time, which of the fourteen their image
-    // needs back. The danger is in four of the fourteen, so name those four and
-    // leave the rest alone. See MUST_DROP_CAPS.
+    // `cap_drop: [ALL]` also satisfies this rule, but the rule names only the four in MUST_DROP_CAPS so authors need not rediscover which capabilities their image needs.
     const missing = MUST_DROP_CAPS.filter((cap) => !capDrop.includes(cap));
     if (missing.length > 0) {
       out.push({
@@ -401,8 +353,7 @@ function lintService(name: string, svc: unknown, out: LintFinding[]): boolean {
   }
 
   const image = str(svc.image);
-  // A ${VAR} interpolation is usually a version pinned in container/.env, which
-  // this editor does not show — so it must not be reported as unpinned.
+  // A ${VAR} interpolation is usually a version pinned in container/.env, which this editor does not show — so it must not be reported as unpinned.
   if (image && !image.includes("${")) {
     const tag = image.split("/").pop()?.split(":")[1];
     if (!tag || tag === "latest") {
@@ -416,8 +367,7 @@ function lintService(name: string, svc: unknown, out: LintFinding[]): boolean {
     }
   }
 
-  // demoer's own labels. getSessionInfo only treats the exact lowercase string
-  // "false" as an opt-out, so demoer.exec: "no" silently means *attached*.
+  // getSessionInfo treats only the exact string "false" as an opt-out, so demoer.exec: "no" silently means attached.
   const labels = isDict(svc.labels)
     ? Object.entries(svc.labels).map(
         ([k, v]) => [k, str(v)] as [string, string],
@@ -499,8 +449,7 @@ export function lintCompose(
 
   const services = doc.services;
   if (!isDict(services) || Object.keys(services).length === 0) {
-    // getSessionInfo returns null for this, so the launch fails with no
-    // containers and a message the learner cannot act on.
+    // getSessionInfo returns null for this, so the launch fails with no containers and a message the learner cannot act on.
     out.push({
       id: "no-services",
       severity: "error",

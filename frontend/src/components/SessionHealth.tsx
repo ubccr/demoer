@@ -11,23 +11,9 @@ import type {
   SessionHealth as Health,
 } from "@/types";
 
-/**
- * The state of a session's containers, beside the terminal's connection state.
- *
- * These two answer different questions and used to be conflated. "Connected"
- * describes one WebSocket to one shell; a tutorial can have five services and
- * report "Connected" while four of them are dead, because only the service with
- * the open terminal is represented. A container that exits — the usual result of
- * a compose file that drops a capability its entrypoint needs — was visible
- * nowhere in the UI at all.
- *
- * Services with `demoer.exec: "false"` have no terminal by design, so this is
- * the only place they are ever shown.
- */
+/** Separate from the terminal's "Connected", which describes one WebSocket to one shell. Services with `demoer.exec: "false"` are shown only here. */
 
-// Slow: containers change state on start, on crash, and on reset, and none of
-// those are things a learner does twice a second. A session page open for an
-// hour costs 720 requests, each one list-containers on a single project.
+// Slow on purpose: each poll is a list-containers call, and container state rarely changes.
 const POLL_MS = 5000;
 
 const TONE: Record<Health, { dot: string; text: string; label: string }> = {
@@ -50,7 +36,6 @@ const TONE: Record<Health, { dot: string; text: string; label: string }> = {
   },
 };
 
-/** Docker's own vocabulary, which is what the status strings already use. */
 function stateTone(state: string): string {
   if (state === "running") return "bg-green-500";
   if (state === "paused" || state === "restarting") return "bg-amber-500";
@@ -67,9 +52,7 @@ export function SessionHealth({ sessionId }: { sessionId: string }) {
         .then((res) => {
           if (!cancelled) setData(res);
         })
-        // A failed poll leaves the last known state on screen. Blanking the
-        // indicator on one dropped request would read as "something is wrong"
-        // when the containers are fine.
+        // A failed poll keeps the last known state: one dropped request is not evidence of a dropped container.
         .catch(() => {});
     void load();
     const timer = setInterval(load, POLL_MS);
@@ -79,7 +62,6 @@ export function SessionHealth({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId]);
 
-  // Nothing to say until the first response lands.
   if (!data || data.containers.length === 0) return null;
 
   const tone = TONE[data.health] ?? TONE.unknown;
@@ -116,8 +98,6 @@ function ContainerRow({ container }: { container: SessionContainerInfo }) {
         className={`relative top-[-1px] size-2 shrink-0 rounded-full ${stateTone(container.state)}`}
       />
       <span className="font-medium">{container.service}</span>
-      {/* Docker's summary already reads "Exited (1) 2 minutes ago", and the exit
-          code in it is the most useful thing on this whole tooltip. */}
       <span className="ml-auto opacity-70">
         {container.status || container.state}
       </span>

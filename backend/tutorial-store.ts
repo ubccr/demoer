@@ -5,25 +5,12 @@ import type { TutorialMeta, TutorialWithPages, TutorialPage } from "./types.js"
 
 const { tutorial, tutorialPage, tutorialAsset, documentRevision } = schema
 
-/**
- * Saved versions kept per document, for the History tab.
- *
- * Five is a working window, not an archive: enough to undo a bad afternoon,
- * small enough that a 200-page tutorial cannot multiply a 512 KB page limit
- * into something that dominates the database.
- */
+/** A working window, not an archive: more would let a large tutorial's history dominate the database. */
 export const MAX_REVISIONS_PER_DOC = 5
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-/**
- * Append the version just saved, then drop anything past the newest few.
- *
- * Ordered by `rev` rather than by `createdAt`: rev is unique and increasing
- * within one document, because every update matches on the previous value,
- * while two saves inside the same second carry the same timestamp and would
- * make the prune order arbitrary.
- */
+/** Ordered by `rev`, not `createdAt`: two saves in the same second share a timestamp and would make the prune order arbitrary. */
 function recordRevision(
   tx: Tx,
   entry: {
@@ -68,15 +55,7 @@ function recordRevision(
 export type TutorialRow = typeof tutorial.$inferSelect
 export type TutorialPageRow = typeof tutorialPage.$inferSelect
 
-/**
- * Database access for authored tutorials.
- *
- * Reads are synchronous. better-sqlite3 is a synchronous driver, and the three
- * public functions in tutorials.ts (listTutorials / getTutorial / getSessionInfo)
- * are synchronous with four call sites that would all have to change otherwise —
- * including getSessionInfo, which sits on the container launch path. Drizzle's
- * .all() / .get() / .run() are the sync escape hatch for exactly this.
- */
+/** Reads are synchronous: better-sqlite3 is a sync driver, and getSessionInfo on the launch path is sync. */
 
 export function toMeta(row: TutorialRow): TutorialMeta {
   return {
@@ -109,17 +88,14 @@ export function listDbPages(tutorialId: string): TutorialPageRow[] {
     .select()
     .from(tutorialPage)
     .where(eq(tutorialPage.tutorialId, tutorialId))
-    // created_at and id break ties deterministically: `position` is deliberately
-    // non-unique so the reorder transaction can assign 1..N in one pass.
+    // created_at and id break ties deterministically: `position` is deliberately non-unique so the reorder transaction can assign 1..N in one pass.
     .orderBy(asc(tutorialPage.position), asc(tutorialPage.createdAt), asc(tutorialPage.id))
     .all()
 }
 
-/** Build the reader-facing shape from a row, matching the on-disk loader. */
 export function toTutorialWithPages(row: TutorialRow): TutorialWithPages {
   const pages: TutorialPage[] = listDbPages(row.id).map((p, i) => ({
-    // Renumber densely on read so a gap left by a crashed write can never make a
-    // page unreachable — `?page=N` indexes this array.
+    // Renumber densely on read so a gap left by a crashed write can never make a page unreachable — `?page=N` indexes this array.
     page: i + 1,
     content: p.content,
     id: p.id,
@@ -132,8 +108,6 @@ export function getDbTutorialWithPages(slug: string): TutorialWithPages | null {
   const row = getDbTutorialBySlug(slug)
   return row ? toTutorialWithPages(row) : null
 }
-
-// --- Assets -----------------------------------------------------------------
 
 export interface AssetMeta {
   id: string
@@ -166,8 +140,7 @@ export function getDbAsset(tutorialId: string, name: string) {
     db
       .select()
       .from(tutorialAsset)
-      // Exact equality on the name. No path is ever constructed from it, which is
-      // why blob storage removes traversal from the asset surface entirely.
+      // Exact match on the name; no path is built from it.
       .where(and(eq(tutorialAsset.tutorialId, tutorialId), eq(tutorialAsset.name, name)))
       .get() ?? null
   )
@@ -184,8 +157,6 @@ export function assetUsage(tutorialId: string): { count: number; bytes: number }
     .get()
   return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 }
 }
-
-// --- Creation (used by the importer and the authoring API) -------------------
 
 export interface NewTutorialInput {
   slug: string
@@ -275,20 +246,12 @@ export function insertAsset(input: {
   }
 }
 
-/** Delete a tutorial row. Pages and assets go with it via ON DELETE CASCADE. */
+/** Pages and assets go with it via ON DELETE CASCADE. */
 export function deleteTutorialRow(id: string): void {
   db.delete(tutorial).where(eq(tutorial.id, id)).run()
 }
 
-// --- Revision-guarded writes -------------------------------------------------
-//
-// Every editable document carries an integer revision. A write states the
-// revision it was based on and is applied only if that is still current, in the
-// same statement that increments it. Zero rows affected means somebody else got
-// there first, and the caller turns that into a 409 carrying the current text.
-//
-// The three counters on `tutorial` are independent on purpose: editing the
-// compose file must not conflict with a colleague fixing a typo on page 2.
+// A write names the revision it was based on and applies only if that is still current. Zero rows affected means someone else saved first, which the caller turns into a 409.
 
 export class StaleRevisionError extends Error {
   constructor(
@@ -336,8 +299,7 @@ export function updateComposeText(
   text: string,
   userId: string,
 ): number | null {
-  // One transaction so a version is never recorded for a write that lost the
-  // revision race, and never missing for one that won it.
+  // One transaction so a version is never recorded for a write that lost the revision race, and never missing for one that won it.
   return db.transaction((tx) => {
     const rows = tx
       .update(tutorial)
@@ -430,13 +392,7 @@ export interface RevisionSummary {
   createdAt: number
 }
 
-/**
- * The saved versions of one document, newest first.
- *
- * Content is left out on purpose. Five versions of a 512 KB page is 2.5 MB, and
- * the list only needs to say who and when; the text is fetched for the one
- * version the reader opens.
- */
+/** Content is left out on purpose: the list needs only who and when, and the text is fetched per version. */
 export function listRevisions(
   tutorialId: string,
   kind: "page" | "compose",
@@ -472,10 +428,7 @@ export function listRevisions(
   }))
 }
 
-/**
- * One version's text. Scoped to the tutorial the caller already passed
- * authorization for, so a revision id from another tutorial reads as missing.
- */
+/** Scoped to the tutorial, so a revision id from another tutorial reads as missing. */
 export function getRevisionContent(tutorialId: string, revisionId: string): string | null {
   const row = db
     .select({ content: documentRevision.content })
@@ -489,10 +442,7 @@ export function getPage(pageId: string): TutorialPageRow | null {
   return db.select().from(tutorialPage).where(eq(tutorialPage.id, pageId)).get() ?? null
 }
 
-/**
- * Structural page operations. Each checks pagesRev, then renumbers densely, all
- * inside one transaction so a concurrent read never sees a gap or a duplicate.
- */
+/** Each checks pagesRev and renumbers densely in one transaction, so a concurrent read never sees a gap or a duplicate. */
 
 export function createPage(
   tutorialId: string,
@@ -514,8 +464,7 @@ export function createPage(
       .all()
 
     const afterIdx = opts.afterPageId ? existing.findIndex((p) => p.id === opts.afterPageId) : -1
-    // Unknown afterPageId appends rather than failing: the page it named may have
-    // just been deleted, and appending is the harmless reading of the intent.
+    // Unknown afterPageId appends rather than failing: the page it named may have just been deleted, and appending is the harmless reading of the intent.
     const insertAt = afterIdx >= 0 ? afterIdx + 1 : existing.length
 
     const id = crypto.randomUUID()
@@ -532,7 +481,6 @@ export function createPage(
       })
       .run()
 
-    // Shift everything at or after the insertion point down by one.
     existing.slice(insertAt).forEach((p, i) => {
       tx.update(tutorialPage)
         .set({ position: insertAt + i + 2 })
@@ -599,9 +547,7 @@ export function reorderPages(tutorialId: string, pagesRev: number, order: string
       .where(eq(tutorialPage.tutorialId, tutorialId))
       .all()
 
-    // The client must send the complete set. A partial list would make the
-    // operation order-dependent and would silently drop pages; requiring a full
-    // permutation makes it idempotent and makes a lost update detectable.
+    // The client must send the complete set: a partial list would silently drop pages.
     const have = new Set(existing.map((p) => p.id))
     const want = new Set(order)
     if (order.length !== existing.length || want.size !== order.length) {
@@ -635,8 +581,6 @@ export function countTutorialsByAuthor(authorId: string): number {
       .get()?.n ?? 0
   )
 }
-
-// --- Mirror bookkeeping ------------------------------------------------------
 
 export function recordMirrorSuccess(id: string, hash: string): void {
   db.update(tutorial)

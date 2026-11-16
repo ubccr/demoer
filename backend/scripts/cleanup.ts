@@ -1,12 +1,4 @@
-// Dev/admin cleanup: tear down all demoer Docker projects and/or wipe live
-// session rows from the DB. Run via the package.json `cleanup*` scripts.
-//
-//   pnpm cleanup              # both: remove demoer containers AND wipe DB sessions
-//   pnpm cleanup:containers   # only remove demoer containers/networks/volumes
-//   pnpm cleanup:db           # only delete live_session rows
-//
-// Intended to be run while the backend is stopped. If it's running, restart it
-// afterward so its in-memory session map is rebuilt from the now-clean state.
+// Run while the backend is stopped, or restart it afterwards so its in-memory session map is rebuilt.
 import { db, schema } from "../db/index.js"
 import { listDemoerSessionIds, removeDemoerProject } from "../docker.js"
 
@@ -40,8 +32,7 @@ async function wipeContainers(): Promise<void> {
 async function wipeDb(): Promise<void> {
   const deleted = await db.delete(liveSession).returning({ id: liveSession.id })
   console.log(`DB: deleted ${deleted.length} live_session row(s).`)
-  // tutorial_session history is left intact; the backend's startup reconcile
-  // (closeStaleOpenTutorialSessions) closes any now-orphaned open rows.
+  // tutorial_session history is left intact; the backend's startup reconcile (closeStaleOpenTutorialSessions) closes any now-orphaned open rows.
 }
 
 if (doContainers) await wipeContainers()

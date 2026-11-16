@@ -7,9 +7,6 @@ import type { MeResponse } from "@/types"
 
 const POLL_MS = 12_000
 
-// Watches a student's class while they're signed in. When the class ends
-// (session revoked or class expired), it signs them out and shows the
-// "class ended" message above the login page.
 export function ClassEndWatcher() {
   const navigate = useNavigate()
   const { data: session } = authClient.useSession()

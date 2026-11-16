@@ -1,12 +1,4 @@
-# demoer with Traefik in front (TLS, HTTP -> HTTPS redirect).
-#
-#   cp .env.example .env     # then edit it
-#   docker compose up -d
-#
-# See the "Installation" section of the README for the full walk-through.
-
-# Do not rename this to anything matching `demoer-<uuid>`: that shape is how
-# demoer recognises its own tutorial sessions.
+# Must not match `demoer-<uuid>`: demoer treats projects of that shape as its own tutorial sessions and removes the ones it has no record of.
 name: demoer
 
 services:
@@ -14,19 +6,16 @@ services:
     image: ghcr.io/ubccr/demoer:${DEMOER_VERSION:?set DEMOER_VERSION in .env}
     restart: unless-stopped
     init: true
-    # Host networking, because demoer reaches a tutorial's published ports on the
-    # host's loopback address (tutorials publish with `127.0.0.1::<port>`).
+    # Host networking: demoer reaches a tutorial's published ports on the host's loopback (tutorials publish with `127.0.0.1::<port>`).
     network_mode: host
     environment:
-      # Loopback only: Traefik (also on the host network) is the one way in, and
-      # tutorial containers cannot reach the backend directly.
+      # Loopback only, so Traefik is the one way in and tutorial containers cannot reach the backend.
       BACKEND_HOST: 127.0.0.1
       BACKEND_PORT: 3001
       FRONTEND_URL: https://${DOMAIN:?set DOMAIN in .env}
       BETTER_AUTH_URL: https://${DOMAIN}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      # Traefik is exactly one proxy hop.
       TRUSTED_PROXY_HOPS: 1
       PROXY_HOST_ENABLED: ${PROXY_HOST_ENABLED:-false}
       PROXY_HOST_DOMAIN: ${DOMAIN}
@@ -39,30 +28,22 @@ services:
       ALLOW_COMPOSE_EDITING: ${ALLOW_COMPOSE_EDITING:-false}
       DEMOER_AUTO_IMPORT_CONTENT: ${DEMOER_AUTO_IMPORT_CONTENT:-false}
     volumes:
-      # demoer drives the host's Docker daemon to launch tutorials. Access to
-      # this socket is root on the host.
+      # Access to this socket is root on the host.
       - /var/run/docker.sock:/var/run/docker.sock
-      # The SQLite database.
       - demoer-data:/var/lib/demoer/data
-      # Tutorial content. The path must be THE SAME on the host and in the
-      # container: `docker compose` resolves a tutorial's relative bind mounts
-      # in here, but the Docker daemon then opens that path on the host.
+      # The path must be the same on both sides: `docker compose` resolves a tutorial's relative bind mounts in the container, but the Docker daemon opens them on the host.
       - /var/lib/demoer/content:/var/lib/demoer/content
 
   traefik:
-    # Pinned on purpose. Read the Traefik release notes before you raise it.
     image: traefik:v3.7.18
     restart: unless-stopped
-    network_mode: host # listens on :80 and :443, forwards to 127.0.0.1:3001
+    network_mode: host
     environment:
       DOMAIN: ${DOMAIN}
-      # Wildcard certificate only: the credentials of your DNS provider, under
-      # the variable names Traefik documents for it. For Cloudflare:
+      # Wildcard certificate only: your DNS provider's credentials, under the variable names Traefik documents for it.
       # CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}
     command:
-      # Routes come from one static file. The Docker provider is NOT used: it
-      # would route any container that carries `traefik.*` labels, and tutorial
-      # containers are not trusted.
+      # File provider only. The Docker provider would route any container with `traefik.*` labels, and tutorial containers are not trusted.
       - --providers.file.filename=/etc/traefik/dynamic.yml
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
@@ -70,9 +51,7 @@ services:
       - --entrypoints.websecure.address=:443
       - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL in .env}
       - --certificatesresolvers.le.acme.storage=/acme/acme.json
-      # Certificate for DOMAIN alone. For the wildcard certificate that
-      # PROXY_HOST_ENABLED=true needs, replace this line with the next one and
-      # name your DNS provider.
+      # Covers DOMAIN alone. PROXY_HOST_ENABLED=true needs a wildcard certificate: replace this line with the next one and name your DNS provider.
       - --certificatesresolvers.le.acme.tlschallenge=true
       # - --certificatesresolvers.le.acme.dnschallenge.provider=cloudflare
     volumes:

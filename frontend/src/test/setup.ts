@@ -7,9 +7,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// jsdom implements neither of these, and both are used by components under
-// test: Base UI primitives read matchMedia, and CodeMirror observes its
-// scroller. Without them the component throws before any assertion runs.
+// jsdom implements neither: Base UI reads matchMedia and CodeMirror observes its scroller, so components throw without them.
 if (!window.matchMedia) {
   window.matchMedia = ((query: string) => ({
     matches: false,
@@ -34,8 +32,7 @@ class NoopObserver {
 globalThis.ResizeObserver ??= NoopObserver as unknown as typeof ResizeObserver
 globalThis.IntersectionObserver ??= NoopObserver as unknown as typeof IntersectionObserver
 
-// CodeMirror measures ranges on mount; jsdom returns nothing useful, so give it
-// a stable answer rather than letting it throw.
+// CodeMirror measures ranges on mount; jsdom returns nothing useful, so give it a stable answer rather than letting it throw.
 Range.prototype.getBoundingClientRect ??= () => new DOMRect()
 Range.prototype.getClientRects ??= () =>
   Object.assign([] as unknown as DOMRectList, { item: () => null })

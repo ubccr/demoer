@@ -8,9 +8,7 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    # pnpm's own image. pnpm switches to the version in each package.json
-    # (`packageManager`) and downloads the Node.js release pinned there, so no
-    # tool versions are set in this file.
+    # pnpm switches to the version in each package.json and downloads the Node.js pinned there, so no tool versions are set here.
     container: ghcr.io/pnpm/pnpm:12
     steps:
       - uses: actions/checkout@v4

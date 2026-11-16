@@ -23,10 +23,7 @@ export type { PendingSession, SessionStatusValue }
 
 const { liveSession } = schema
 
-// Hot in-memory view of a durable live_session row. Holds the live Docker
-// container map + port cache (not persisted — re-derived from Docker) plus a
-// terminal refCount. The live_session table is the source of truth that
-// survives restarts; this Map is rebuilt from it on boot (rehydrateSessions).
+// The live_session table is the source of truth; this Map is rebuilt from it on boot and adds what is re-derived from Docker.
 interface Runtime extends PendingSession {
   status: SessionStatusValue
   refCount: number
@@ -35,11 +32,6 @@ interface Runtime extends PendingSession {
 
 const sessions = new Map<string, Runtime>()
 
-// --- live-update event bus ---
-//
-// Fired whenever a user's set of sessions changes (created, deleted, or a
-// running/suspended/stopped transition). The SSE endpoint subscribes and pushes
-// to that user's connected clients so the sidebar updates without polling.
 type SessionEventListener = (userId: string) => void
 const sessionListeners = new Set<SessionEventListener>()
 
@@ -59,13 +51,10 @@ function emitSessionChange(userId: string | undefined): void {
   }
 }
 
-// Idle tiers (see .env). IDLE: running → suspended (pause). STOP: suspended →
-// stopped (docker stop); 0/blank disables the second tier entirely.
+// IDLE: running → suspended (pause). STOP: suspended → stopped (docker stop); 0 or blank disables it.
 const IDLE_MS = (Number(process.env.SESSION_IDLE_TIMEOUT_MINUTES) || 30) * 60_000
 const STOP_MIN = Number(process.env.SESSION_STOP_TIMEOUT_MINUTES) || 0
 const STOP_MS = STOP_MIN > 0 ? STOP_MIN * 60_000 : 0
-
-// --- persistence helpers ---
 
 async function persistStatus(id: string, status: SessionStatusValue): Promise<void> {
   try {
@@ -82,26 +71,17 @@ async function persistActivity(id: string, lastActiveAt: number): Promise<void> 
     .where(eq(liveSession.id, id))
 }
 
-// Persist the 1-based tutorial page the reader is viewing. Surfaced on the admin
-// status page; a no-op if the session row is gone (torn down mid-navigation).
+// A no-op if the session row is gone (torn down mid-navigation).
 export async function setSessionPage(id: string, page: number): Promise<void> {
   await db.update(liveSession).set({ currentPage: page }).where(eq(liveSession.id, id))
 }
 
-// Drop every cached host binding for a session.
-//
-// portCache/protocolCache map a container port to the *host* port it is currently
-// published on. That binding is only valid while the container is running: Docker
-// assigns ephemeral host ports at start time, so a stop/start gives a container a
-// new one — and frees the old one for a different session's container to claim.
-// A cache entry that outlives the container it describes therefore points the
-// proxy at another tenant. Call this from every transition that can rebind ports.
+// A host binding is valid only while its container runs: Docker reassigns the port on stop/start, so a stale entry points the proxy at another tenant. Call this on every transition that can rebind ports.
 function invalidatePorts(rt: PendingSession): void {
   rt.portCache.clear()
   rt.protocolCache.clear()
 }
 
-// Discover published container ports for a freshly (re)created session.
 export async function discoverExposedPorts(containers: Map<string, string>): Promise<ExposedPort[]> {
   const exposedPorts: ExposedPort[] = []
   for (const [service, containerId] of containers) {
@@ -111,13 +91,7 @@ export async function discoverExposedPorts(containers: Map<string, string>): Pro
   return exposedPorts
 }
 
-// --- lifecycle ---
-
-// Create a durable session in the "creating" state: persist the row and register
-// the in-memory runtime before containers exist, so the session is visible in the
-// sidebar (with a spinner) while images pull. Call markSessionRunning once the
-// containers are up. (No unclaimed-delete timer — sessions are only removed by
-// deleteSession / class end / student logout.)
+// Registers the session before containers exist so the sidebar shows it while images pull. Call markSessionRunning once they are up.
 export async function createPendingSession(sessionId: string, session: PendingSession): Promise<void> {
   if (!session.userId) throw new Error("createPendingSession requires a userId")
   sessions.set(sessionId, { ...session, status: "creating", refCount: 0, lastActiveAt: Date.now() })
@@ -139,8 +113,6 @@ export async function createPendingSession(sessionId: string, session: PendingSe
   emitSessionChange(session.userId)
 }
 
-// Promote a "creating" session to "running" once its containers are up: record
-// the discovered containers + published ports in the runtime and the DB row.
 export async function markSessionRunning(
   sessionId: string,
   containers: Map<string, string>,
@@ -164,14 +136,12 @@ export async function markSessionRunning(
   emitSessionChange(rt.userId)
 }
 
-// Attach a terminal. Resumes a suspended (unpause) or stopped (start) session
-// first, so opening a tutorial transparently brings it back online.
+// Resumes a suspended or stopped session first.
 export async function acquireSession(sessionId: string): Promise<PendingSession | undefined> {
   const rt = sessions.get(sessionId)
   if (!rt) return undefined
 
-  // Still pulling images / starting containers — there's nothing to attach to
-  // yet. The caller (WS handler) treats undefined as "not ready" and rejects.
+  // The WS handler treats undefined as "not ready" and rejects.
   if (rt.status === "creating") {
     log.info({ sessionId }, "acquireSession on session still creating — not ready")
     return undefined
@@ -185,17 +155,12 @@ export async function acquireSession(sessionId: string): Promise<PendingSession 
     await persistStatus(sessionId, "running")
   } else if (rt.status === "stopped") {
     log.info({ sessionId }, "resuming stopped session (start)")
-    // Docker hands out fresh ephemeral host ports on start, so every cached
-    // binding is stale here — and the port one of them names may already belong
-    // to a different session's container.
+    // Docker assigns fresh host ports on start, so every cached binding is stale here.
     invalidatePorts(rt)
     await startSessionContainers(sessionId)
     rt.containers = await getSessionContainers(sessionId)
 
-    // Only promote to "running" if Docker agrees. Per-container start failures
-    // (commonly a host-port conflict) are logged and swallowed rather than
-    // thrown, so without this the session would look healthy while its ports
-    // resolved to whatever else now holds them.
+    // Only promote to "running" if Docker agrees: per-container start failures (commonly a host-port conflict) are logged, not thrown.
     const dockerStatus = await getSessionDockerStatus(sessionId)
     if (dockerStatus !== "running") {
       log.error({ sessionId, dockerStatus }, "resume failed: containers did not start")
@@ -218,8 +183,7 @@ export async function acquireSession(sessionId: string): Promise<PendingSession 
   return rt
 }
 
-// Detach a terminal. On the last disconnect, stamp lastActiveAt so the idle
-// sweep can measure suspension/stop timeouts from this moment.
+// On the last disconnect, stamp lastActiveAt: the idle sweep measures its timeouts from it.
 export function releaseSession(sessionId: string): void {
   const rt = sessions.get(sessionId)
   if (!rt) return
@@ -230,13 +194,10 @@ export function releaseSession(sessionId: string): void {
   }
 }
 
-// Permanently remove a session: tear down containers + volumes, drop the row,
-// close its tutorial-tracking history. The only path that deletes containers.
+// The only path that deletes containers.
 export async function deleteSession(sessionId: string): Promise<void> {
   const rt = sessions.get(sessionId)
-  // Surface a transient "stopping" state so the sidebar reflects the teardown
-  // (and disables navigation to the session) while containers are removed. The
-  // row is deleted below once teardown finishes, dropping it from the list.
+  // A transient "stopping" state so the sidebar disables navigation while containers are removed.
   if (rt) {
     rt.status = "stopping"
     await persistStatus(sessionId, "stopping")
@@ -269,13 +230,11 @@ export async function deleteSession(sessionId: string): Promise<void> {
   emitSessionChange(userId)
 }
 
-// Reset: destroy and recreate the containers (same compose project / sessionId),
-// clearing volumes. The session row and identity are preserved.
+// Keeps the session row and id; clears volumes.
 export async function resetSession(sessionId: string): Promise<boolean> {
   const rt = sessions.get(sessionId)
   if (!rt) return false
 
-  // The containers (and their exec'd shells) are about to be destroyed.
   killSessionTerminals(sessionId)
   await composeDown(sessionId, rt.composePath, rt.slug)
   await composeUp(sessionId, rt.composePath, rt.slug)
@@ -295,12 +254,7 @@ export async function resetSession(sessionId: string): Promise<boolean> {
   return true
 }
 
-// --- idle sweep (periodic, restart-safe) ---
-
-// Note: terminals are deliberately NOT torn down here. `docker pause` freezes the
-// exec'd processes and the held streams survive unpause, so a student who wanders
-// off and comes back finds their shell and its running command exactly as they
-// left them. Only stop/reset/delete destroy terminals.
+// Terminals are deliberately kept: `docker pause` freezes the exec'd processes and the streams survive unpause.
 async function suspend(sessionId: string, rt: Runtime): Promise<void> {
   log.info({ sessionId }, "idle sweep: suspending session (pause)")
   await pauseSessionContainers(sessionId)
@@ -315,8 +269,7 @@ async function forceStop(sessionId: string, rt: Runtime): Promise<void> {
   // docker stop kills the exec'd processes; drop the now-dead streams.
   killSessionTerminals(sessionId)
   await stopSessionContainers(sessionId)
-  // The host ports are released back to the pool the moment the containers stop,
-  // so any cached binding now describes whatever claims them next.
+  // Stopped containers release their host ports, so cached bindings are stale.
   invalidatePorts(rt)
   rt.status = "stopped"
   await persistStatus(sessionId, "stopped")
@@ -324,8 +277,7 @@ async function forceStop(sessionId: string, rt: Runtime): Promise<void> {
   emitSessionChange(rt.userId)
 }
 
-// Pause idle running sessions; escalate long-idle suspended sessions to stopped
-// (when the stop tier is enabled). Idle = no live terminal (refCount 0).
+// Idle means no live terminal (refCount 0).
 export async function idleSweep(): Promise<void> {
   const now = Date.now()
   for (const [id, rt] of sessions) {
@@ -342,8 +294,6 @@ export async function idleSweep(): Promise<void> {
     }
   }
 }
-
-// --- startup rehydration ---
 
 function rowToRuntime(
   row: typeof liveSession.$inferSelect,
@@ -370,10 +320,7 @@ function rowToRuntime(
   }
 }
 
-// Reconcile DB ↔ Docker on boot. Replaces the old cleanupOrphanedSessions
-// (which deleted everything). Rebuilds in-memory runtimes for surviving
-// sessions, drops rows whose containers are gone, and reaps Docker projects
-// that have no DB row (true orphans / pre-feature leftovers).
+// Rebuilds runtimes for surviving sessions, drops rows whose containers are gone, and reaps Docker projects with no row.
 export async function rehydrateSessions(): Promise<void> {
   const rows = await db.select().from(liveSession)
   const known = new Set<string>()
@@ -394,7 +341,6 @@ export async function rehydrateSessions(): Promise<void> {
     log.info({ sessionId: row.id, status }, "rehydrated session")
   }
 
-  // Orphans: Docker has the project but we have no record of it.
   const dockerIds = await listDemoerSessionIds().catch(() => new Set<string>())
   for (const id of dockerIds) {
     if (known.has(id)) continue
@@ -403,9 +349,6 @@ export async function rehydrateSessions(): Promise<void> {
   }
 }
 
-// --- bulk teardown ---
-
-// Force-teardown every live session belonging to a class (used when a class ends).
 export async function cleanupSessionsForClass(classId: string): Promise<void> {
   const rows = await db
     .select({ id: liveSession.id })
@@ -416,8 +359,7 @@ export async function cleanupSessionsForClass(classId: string): Promise<void> {
   }
 }
 
-// Teardown all of a user's live sessions (used when a student signs out — their
-// anonymous account becomes unreachable, so the containers would otherwise leak).
+// Used at student sign-out: the anonymous account becomes unreachable, so its containers would leak.
 export async function teardownSessionsForUser(userId: string): Promise<void> {
   const rows = await db
     .select({ id: liveSession.id })
@@ -428,8 +370,6 @@ export async function teardownSessionsForUser(userId: string): Promise<void> {
   }
 }
 
-// --- read helpers ---
-
 export interface MineSession {
   id: string
   slug: string
@@ -437,8 +377,7 @@ export interface MineSession {
   exposedPorts: ExposedPort[]
 }
 
-// A user's live sessions for the sidebar. Runtime status (freshest) wins over
-// the persisted row when a runtime exists.
+// Runtime status wins over the persisted row when a runtime exists.
 export async function getSessionsForUser(userId: string): Promise<MineSession[]> {
   const rows = await db
     .select({
@@ -468,9 +407,7 @@ export interface ResumableSession {
   status: SessionStatusValue
 }
 
-// An existing live session for this user + tutorial, if any — used to dedupe
-// launches so reopening a tutorial resumes its session instead of spawning a
-// duplicate set of containers.
+// Used to dedupe launches: reopening a tutorial resumes its session.
 export async function findUserSessionForSlug(
   userId: string,
   slug: string,
@@ -491,13 +428,7 @@ export async function findUserSessionForSlug(
   }
 }
 
-/**
- * How many live sessions are running this tutorial.
- *
- * Saving a compose file does not disturb them — their containers were created
- * from the previous definition and keep running until reset — so the editor
- * uses this to say how many learners are still on the old version.
- */
+/** Saving a compose file leaves these running on the old definition until reset; the editor shows the count. */
 export function countLiveSessionsForSlug(slug: string): number {
   let n = 0
   for (const rt of sessions.values()) if (rt.slug === slug) n++
@@ -516,31 +447,24 @@ export function sessionShortId(sessionId: string): string {
   return sessionId.replace(/-/g, "").slice(0, 12)
 }
 
-// Best-effort slug lookup from the in-memory store.
 export function getSessionSlug(sessionId: string): string | undefined {
   return sessions.get(sessionId)?.slug
 }
 
-// Whether a session currently has a live terminal connection.
 export function isSessionActive(sessionId: string): boolean {
   return (sessions.get(sessionId)?.refCount ?? 0) > 0
 }
 
-// The auth user that owns a session.
 export function getSessionOwner(sessionId: string): string | undefined {
   return sessions.get(sessionId)?.userId
 }
 
-// The owner of a persisted session, read from the DB. Works even when the
-// session isn't in the in-memory map (e.g. after a failed rehydrate), so the
-// status page can still authorize teardown of a stranded session.
+// Reads the DB, so it works when the session is missing from the in-memory map (after a failed rehydrate).
 export async function getPersistedSessionOwner(sessionId: string): Promise<string | undefined> {
   return (await getPersistedSessionOwnership(sessionId))?.userId
 }
 
-// Owner and owning class of a persisted session, for authorizing actions on a
-// session that isn't in the in-memory map (e.g. after a failed rehydrate). The
-// classId is what scopes a teacher's reach to their own classes.
+// Works when the session is missing from the in-memory map. The classId scopes a teacher's reach to their own classes.
 export async function getPersistedSessionOwnership(
   sessionId: string,
 ): Promise<{ userId: string; classId: string | null } | undefined> {
@@ -554,9 +478,7 @@ export async function getPersistedSessionOwnership(
 export function getSessionByShortId(
   shortId: string,
 ): { sessionId: string; session: PendingSession } | undefined {
-  // Exact match, not a prefix. A prefix match is only safe while the caller
-  // guarantees a full-length id (the proxy's host regex pins 12 hex chars), and
-  // that is not a property this function should depend on.
+  // Exact match, not a prefix: a prefix is only safe if every caller passes a full-length id.
   for (const [id, session] of sessions) {
     if (sessionShortId(id) === shortId) return { sessionId: id, session }
   }

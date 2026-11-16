@@ -15,10 +15,7 @@ const CONFLICT = {
   current: { updatedBy: { name: "Ada" } },
 } as unknown as ConflictResponse
 
-// The dialog renders through a portal, so the tree under test is document.body
-// rather than the container render() returns. Querying the container instead
-// silently matches nothing, which makes a "no such element" assertion pass for
-// the wrong reason.
+// The dialog renders through a portal, so query document.body: the container from render() matches nothing and lets a "no such element" assertion pass.
 const inDialog = (selector: string) => document.body.querySelectorAll(selector)
 
 function open(props: Partial<React.ComponentProps<typeof ConflictDialog>> = {}) {
@@ -42,8 +39,6 @@ describe("ConflictDialog", () => {
     expect(screen.getByText("Ada edited this first")).toBeInTheDocument()
   })
 
-  // The point of the diff: the reader is being asked to overwrite someone
-  // else's work, so what would be lost has to be on screen.
   it("shows their removed text and the reader's replacement", () => {
     open()
     const deleted = inDialog(".cm-deletedChunk")[0]
@@ -62,14 +57,12 @@ describe("ConflictDialog", () => {
 
   it("offers no per-chunk accept or reject controls", () => {
     open()
-    // Guard against the assertion passing because the editor never rendered.
-    // cm-merge-b is what unifiedMergeView puts on the editor it drives.
+    // Guard against the assertion passing because the editor never rendered. cm-merge-b is what unifiedMergeView puts on the editor it drives.
     expect(inDialog(".cm-merge-b").length).toBe(1)
     expect(inDialog(".cm-chunkButtons").length).toBe(0)
   })
 
-  // A save can lose the race without the text differing — someone saved the
-  // same edit first. A diff view would render an empty, confusing panel.
+  // A save can lose the race without the text differing — someone saved the same edit first. A diff view would render an empty, confusing panel.
   it("says so when the two versions are identical", () => {
     open({ mineText: "same\n", theirText: "same\n" })
     expect(screen.getByText(/identical/i)).toBeInTheDocument()

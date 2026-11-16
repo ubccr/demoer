@@ -1,7 +1,6 @@
 name: Release
 
-# Push a tag such as v1.2.3 to publish ghcr.io/<owner>/demoer:1.2.3.
-# `latest` moves only for tags without a pre-release suffix.
+# Tag v1.2.3 publishes ghcr.io/<owner>/demoer:1.2.3. `latest` moves only for tags without a pre-release suffix.
 on:
   push:
     tags: ["v*"]

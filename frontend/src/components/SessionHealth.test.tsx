@@ -38,11 +38,7 @@ describe("SessionHealth", () => {
     expect(await screen.findByText("Healthy")).toBeInTheDocument();
   });
 
-  /**
-   * The case the whole component exists for: one service dies on startup — a
-   * compose file that drops a capability its entrypoint needs — while another
-   * still has a working shell. The terminal reports "Connected" throughout.
-   */
+  /** One service dies on startup while another still has a working shell, and the terminal reports "Connected" throughout. */
   it("reports degraded, and counts the casualties, when one container is down", async () => {
     mockContainers({
       health: "degraded",
@@ -61,8 +57,7 @@ describe("SessionHealth", () => {
     expect(await screen.findByText("Down")).toBeInTheDocument();
   });
 
-  // An idle session is paused on purpose. Red here would teach people to ignore
-  // the indicator on the one occasion it matters.
+  // An idle session is paused on purpose. Red here would teach people to ignore the indicator on the one occasion it matters.
   it("separates a suspended session from a broken one", async () => {
     mockContainers({
       health: "suspended",
@@ -82,8 +77,7 @@ describe("SessionHealth", () => {
     render(<SessionHealth sessionId="s1" />);
     await screen.findByText("Healthy");
     spy.mockRejectedValue(new Error("network"));
-    // Nothing blanks the indicator; a dropped request is not evidence of a
-    // dropped container.
+    // Nothing blanks the indicator; a dropped request is not evidence of a dropped container.
     await waitFor(() => expect(screen.getByText("Healthy")).toBeInTheDocument());
   });
 

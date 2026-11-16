@@ -4,8 +4,7 @@ import type { EditorView } from "@codemirror/view"
 import type { Diagnostic } from "@codemirror/lint"
 import { createMarkdownLinter } from "./markdown-lint"
 
-// The linter only reads view.state.doc, so a bare state stands in for a full
-// EditorView and no DOM is needed.
+// The linter only reads view.state.doc, so a bare state stands in for a full EditorView and no DOM is needed.
 function lint(doc: string, assetNames = ["diagram.png"], pageCount = 2): Diagnostic[] {
   const source = createMarkdownLinter(() => ({ assetNames, pageCount }))
   const state = EditorState.create({ doc })

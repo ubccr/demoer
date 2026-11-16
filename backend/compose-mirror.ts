@@ -5,38 +5,15 @@ import { tutorialsLog as log } from "./debug.js"
 import { assertValidSlug, tutorialDir } from "./tutorials.js"
 import { recordMirrorFailure, recordMirrorSuccess, type TutorialRow } from "./tutorial-store.js"
 
-/**
- * Keeps content/<slug>/container/docker-compose.yml identical to the compose
- * text held in the database.
- *
- * This exists because the two halves of a launch read from different places:
- * getSessionInfo parses the compose *text* to work out service names, shells and
- * the primary terminal, while composeUp runs `docker compose up` against the
- * *directory* and therefore reads the file. If those disagree, demoer attaches
- * terminals to a service map that does not describe the containers it just
- * started. So the file is the mirror, the database is the source, and a launch
- * is refused outright when they differ rather than papering over it.
- *
- * The build context — Dockerfiles, scripts, .env, seed data — is never mirrored.
- * It lives on disk only and is not editable in the app.
- */
+/** getSessionInfo parses the database text for service names, but `docker compose up` reads the file. A launch is refused when they differ. The build context is never mirrored. */
 
 export const COMPOSE_FILENAME = "docker-compose.yml"
 
-/**
- * - `in-sync` — the file is byte-identical to the database text. The only state
- *   in which a launch may proceed.
- * - `missing` — no file on disk.
- * - `stale`   — the file is exactly what we last wrote, but the database has
- *   moved on since. Overwriting it loses nothing.
- * - `drift`   — the file is neither what we wrote nor what we hold, so someone
- *   edited it outside the app. Overwriting it needs a backup first.
- */
+/** in-sync: the file equals the database text, the only state a launch may proceed in. missing: no file. stale: our own older write, safe to overwrite. drift: edited outside the app, back up before overwriting. */
 export type MirrorState = "in-sync" | "missing" | "stale" | "drift"
 
 export interface MirrorStatus {
   state: MirrorState
-  /** Present on disk at all? */
   present: boolean
   size: number | null
   mtime: number | null
@@ -71,12 +48,7 @@ function readDiskText(file: string): string | null {
   }
 }
 
-/**
- * Compare the file on disk against the database, without writing anything.
- *
- * Recomputed on demand rather than cached: it is one small file read plus a
- * hash, and a stored answer could be wrong the moment someone touches the file.
- */
+/** Recomputed on demand: a cached answer could be wrong the moment someone touches the file. */
 export function inspectMirror(row: TutorialRow): MirrorStatus {
   const file = composeFilePath(row.slug)
   const st = fs.statSync(file, { throwIfNoEntry: false })
@@ -88,26 +60,15 @@ export function inspectMirror(row: TutorialRow): MirrorStatus {
   const base = { present: true, size: st.size, mtime: st.mtimeMs }
   const diskHash = sha256(diskText)
 
-  // In sync means one thing only: the bytes docker will read are the bytes we
-  // hold. Matching composeMirrorHash is NOT sufficient — that only says the file
-  // is the one we last wrote, and if the database has changed since, docker would
-  // start containers that the parsed service map does not describe.
+  // Matching composeMirrorHash is not enough: it only says the file is the one we last wrote, and the database may have changed since.
   if (diskHash === sha256(row.composeText)) return { ...base, state: "in-sync" }
 
-  // Not in sync. composeMirrorHash now serves its real purpose: telling our own
-  // out-of-date write apart from somebody else's edit.
+  // composeMirrorHash tells our own out-of-date write apart from someone else's edit.
   const state = diskHash === row.composeMirrorHash ? "stale" : "drift"
   return { ...base, state, diskText }
 }
 
-/**
- * Write the database's compose text to disk.
- *
- * The write is atomic — a temp file renamed into place — because a concurrent
- * `docker compose up` must never observe a half-written file. On drift the
- * previous on-disk file is kept as a timestamped backup: it may be an operator's
- * hand edit, and silently discarding it would be the wrong kind of surprise.
- */
+/** Atomic (temp file renamed into place) so a concurrent `docker compose up` never reads a half-written file. On drift the old file is kept as a timestamped backup. */
 export function writeComposeMirror(row: TutorialRow, opts: { backupOnDrift?: boolean } = {}): MirrorResult {
   const slug = row.slug
   let dir: string
@@ -124,8 +85,7 @@ export function writeComposeMirror(row: TutorialRow, opts: { backupOnDrift?: boo
   const tmp = path.join(dir, `.${COMPOSE_FILENAME}.${crypto.randomUUID()}.tmp`)
 
   try {
-    // Only a genuine outside edit is worth preserving. A "stale" file is one we
-    // wrote ourselves, so backing it up would just litter the content directory.
+    // A "stale" file is one we wrote, so only drift is backed up.
     const before = inspectMirror(row)
     if (opts.backupOnDrift !== false && before.state === "drift" && before.diskText !== undefined) {
       const backup = `${file}.disk-${new Date().toISOString().replace(/[:.]/g, "-")}.bak`
@@ -148,8 +108,7 @@ export function writeComposeMirror(row: TutorialRow, opts: { backupOnDrift?: boo
       // The temp file may never have been created; nothing to clean up.
     }
     const e = err as NodeJS.ErrnoException
-    // Node already prefixes errno messages with the code ("EACCES: permission
-    // denied, open '…'"), so only add it when it is missing.
+    // Node already prefixes errno messages with the code ("EACCES: permission denied, open '…'"), so only add it when it is missing.
     const error = e.message.startsWith(`${e.code}:`)
       ? e.message
       : `${e.code ?? "EUNKNOWN"}: ${e.message}`
@@ -159,14 +118,7 @@ export function writeComposeMirror(row: TutorialRow, opts: { backupOnDrift?: boo
   }
 }
 
-/**
- * Assert that the file `docker compose` will read matches the text we are about
- * to parse. Used on the launch path.
- *
- * Read-only by design: it reports rather than repairs. A launch that quietly
- * rewrote an operator's compose file would be a worse failure than one that
- * stops and says why.
- */
+/** Read-only by design: a launch reports a mismatch and never rewrites an operator's compose file. */
 export function ensureComposeMirrored(row: TutorialRow): MirrorResult {
   const status = inspectMirror(row)
   if (status.state === "in-sync") return { ok: true, state: "in-sync" }

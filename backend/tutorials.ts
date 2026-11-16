@@ -29,19 +29,14 @@ interface ComposeYaml {
   }>
 }
 
-// A slug must map to a single directory name under contentDir. Reject anything
-// with path separators, traversal sequences, or other unexpected characters so
-// it can never escape contentDir via path.join.
+// Rejects path separators and traversal so path.join can never leave contentDir.
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/i
 
 function isValidSlug(slug: string): boolean {
   return SLUG_RE.test(slug)
 }
 
-// Stricter than SLUG_RE, for any path that will be *written* rather than read.
-// Lowercase-only because a case-insensitive filesystem would fold "Foo" and
-// "foo" into one directory behind two distinct database rows; length-capped
-// because the slug becomes a directory name and a proxy subdomain label.
+// Stricter, for paths that are written. Lowercase-only because a case-insensitive filesystem folds "Foo" and "foo"; length-capped because the slug becomes a subdomain label.
 const WRITE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const RESERVED_SLUGS = new Set(["api", "ws", "assets", "content", "new", "admin", "node_modules"])
 
@@ -59,15 +54,7 @@ export function assertValidSlug(slug: string): string {
   return slug
 }
 
-/**
- * Resolve a slug to its content directory, for callers that will write there.
- *
- * The regex above is the primary control; the two checks after it are defence in
- * depth for the day it is loosened. The symlink check is the important one: this
- * is the only place demoer writes to a path an authenticated user can influence,
- * and `content/evil -> /etc` would otherwise turn a compose save into an
- * arbitrary host-file write.
- */
+/** The symlink check matters most: `content/evil -> /etc` would turn a compose save into an arbitrary host-file write. */
 export function tutorialDir(slug: string): string {
   assertValidSlug(slug)
   const dir = path.resolve(contentDir, slug)
@@ -81,21 +68,17 @@ export function tutorialDir(slug: string): string {
   return dir
 }
 
-// Ceilings for YAML we are about to parse. js-yaml v4's default schema has no
-// code-executing types, so the risk here is resource exhaustion rather than RCE.
+// js-yaml v4's default schema has no code-executing types, so the risk is resource exhaustion.
 const MAX_YAML_BYTES = 256 * 1024
 const MAX_YAML_ALIASES = 100
 const MAX_YAML_NODES = 50_000
 
-// Aliases are what make a billion-laughs payload explode: expansion is
-// exponential in alias nesting, so a few hundred bytes can materialise gigabytes
-// during load. Count them before handing the text to the parser.
+// Alias expansion is exponential (billion laughs), so count aliases before parsing.
 function aliasCount(text: string): number {
   return (text.match(/(?:^|[\s[{,])[&*][A-Za-z0-9_.\-]+/g) ?? []).length
 }
 
-// Walk the parsed value with a hard budget. Deliberately not
-// `JSON.stringify(x).length` — stringify on a bomb is itself the exhaustion.
+// Not `JSON.stringify(x).length`: stringify on a bomb is itself the exhaustion.
 function withinNodeBudget(value: unknown, budget = MAX_YAML_NODES): boolean {
   let seen = 0
   const walk = (v: unknown): boolean => {
@@ -107,11 +90,7 @@ function withinNodeBudget(value: unknown, budget = MAX_YAML_NODES): boolean {
   return walk(value)
 }
 
-/**
- * Parse YAML text under resource limits. Returns null on anything malformed or
- * oversized rather than throwing — one broken tutorial must not take down the
- * listing.
- */
+/** Returns null instead of throwing: one broken tutorial must not take down the listing. */
 export function parseYamlSafely<T>(text: string, context: Record<string, unknown> = {}): T | null {
   if (text.length > MAX_YAML_BYTES) {
     log.warn({ ...context, bytes: text.length, max: MAX_YAML_BYTES }, "YAML file too large")
@@ -136,9 +115,7 @@ export function parseYamlSafely<T>(text: string, context: Record<string, unknown
   }
 }
 
-// Parse a YAML file, returning null (rather than throwing) when the file is
-// missing or malformed. getSessionInfo runs this on every launch request, so the
-// limits in parseYamlSafely also bound a hostile file already sitting on disk.
+// Runs on every launch request, so the parseYamlSafely limits also bound a hostile file already on disk.
 function loadYamlFile<T>(filePath: string, slug: string): T | null {
   if (!fs.existsSync(filePath)) return null
   let text: string
@@ -159,9 +136,7 @@ function readConfig(slug: string): ConfigYaml | null {
   return loadYamlFile<ConfigYaml>(path.join(contentDir, slug, "config.yml"), slug)
 }
 
-// --- Disk primitives -------------------------------------------------------
-// These read content/<slug>/ directly. They are the fallback layer for tutorials
-// with no database row, and the source the importer reads from.
+// The fallback for tutorials with no database row, and the importer's source.
 
 export type { ConfigYaml }
 
@@ -171,7 +146,6 @@ export function getContentDir(): string {
 
 export const readConfigFromDisk = readConfig
 
-/** Directory names under contentDir that look like tutorials, valid slug or not. */
 export function listContentDirNames(): string[] {
   if (!fs.existsSync(contentDir)) return []
   return fs
@@ -181,14 +155,7 @@ export function listContentDirNames(): string[] {
     .sort()
 }
 
-/**
- * The raw text of a tutorial's compose file, or null when absent.
- *
- * Deliberately returns the bytes rather than a parsed object: the importer
- * stores this verbatim, and round-tripping through js-yaml would discard every
- * comment and reflow the file — including the commented-out `container_name`
- * lines some tutorials rely on as documentation.
- */
+/** Returns raw text on purpose: the importer stores it verbatim, and a js-yaml round trip would drop every comment. */
 export function readDiskCompose(slug: string): string | null {
   if (!isValidSlug(slug)) return null
   const file = path.join(contentDir, slug, "container", "docker-compose.yml")
@@ -201,7 +168,6 @@ export function readDiskCompose(slug: string): string | null {
   }
 }
 
-/** Numbered markdown pages on disk, ascending. */
 export function readDiskPages(slug: string): { page: number; content: string }[] {
   if (!isValidSlug(slug)) return []
   const dir = path.join(contentDir, slug, "tutorial")
@@ -213,13 +179,7 @@ export function readDiskPages(slug: string): { page: number; content: string }[]
     .map((f) => ({ page: parseInt(f, 10), content: fs.readFileSync(path.join(dir, f), "utf-8") }))
 }
 
-/**
- * Shallow listing of the build context beside the compose file.
- *
- * These files are not editable in the app, but the compose editor shows them:
- * without the listing an author cannot tell why `${HPCTS_VERSION}` resolves,
- * since it comes from a container/.env this editor never displays.
- */
+/** Shown read-only in the compose editor, so an author can see where a variable from container/.env comes from. */
 export function listBuildContext(slug: string): { name: string; size: number; dir: boolean }[] {
   if (!isValidSlug(slug)) return []
   const dir = path.join(contentDir, slug, "container")
@@ -240,7 +200,6 @@ export function listBuildContext(slug: string): { name: string; size: number; di
   }
 }
 
-/** Non-markdown files sitting beside the pages — candidate image assets. */
 export function listDiskPageFiles(slug: string): { name: string; path: string; size: number }[] {
   if (!isValidSlug(slug)) return []
   const dir = path.join(contentDir, slug, "tutorial")
@@ -291,20 +250,10 @@ export function getDiskTutorial(slug: string): TutorialWithPages | null {
   }
 }
 
-// --- Public API ------------------------------------------------------------
-//
-// Database-first, with a permanent fallback to disk.
-//
-// A `tutorial` row wins for its slug; disk is consulted only for slugs with no
-// row. The fallback is not a migration crutch — dropping a directory into
-// CONTENT_DIR stays a supported way to publish, and one of the shipped examples
-// is a 137 MB tree that should never round-trip through a browser.
+// Database-first with a permanent fallback to disk: a `tutorial` row wins for its slug, and dropping a directory into CONTENT_DIR stays supported.
 
 export interface ListOptions {
-  /**
-   * Include unpublished tutorials. Only ever true for teachers and admins —
-   * a draft must not reach a learner through any path.
-   */
+  /** Only for teachers and admins: a draft must never reach a learner. */
   includeDrafts?: boolean
 }
 
@@ -312,10 +261,7 @@ export function listTutorials(opts: ListOptions = {}): TutorialMeta[] {
   const rows = listDbTutorials(opts.includeDrafts ?? false)
   const fromDb = rows.map(toMeta)
 
-  // Dedupe by slug so an imported tutorial, which still has its config.yml on
-  // disk, is not listed twice. Suppress every slug that has a row — including
-  // rows filtered out as drafts above, since an unpublished tutorial must not
-  // reappear via its disk copy.
+  // Suppress every slug that has a row, drafts included, so an unpublished tutorial cannot reappear through its disk copy.
   const claimed = new Set(listDbTutorials(true).map((r) => r.slug))
   const fromDisk = listDiskTutorials().filter((t) => !claimed.has(t.slug))
 
@@ -328,7 +274,6 @@ export function getTutorial(slug: string): TutorialWithPages | null {
   return getDiskTutorial(slug)
 }
 
-/** Whether a slug resolves to an unpublished, database-backed tutorial. */
 export function isDraftTutorial(slug: string): boolean {
   return getDbTutorialBySlug(slug)?.status === "draft"
 }
@@ -337,9 +282,7 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
   log.debug({ slug }, "getSessionInfo")
   if (!isValidSlug(slug)) return null
 
-  // The compose *directory* is always on disk, database-backed or not: `build:`
-  // contexts, .env, Dockerfiles and seed data live there and are never moved
-  // into the database. Only the compose file's text can come from a row.
+  // The compose directory is always on disk: build contexts, .env and Dockerfiles are never moved into the database.
   const composePath = path.join(contentDir, slug, "container")
   const composeFile = path.join(composePath, "docker-compose.yml")
 
@@ -348,10 +291,7 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
   let composeData: ComposeYaml | null
 
   if (row) {
-    // The text below is what decides service names, shells and the primary
-    // terminal; the file in composePath is what docker will actually run. If
-    // they differ, every terminal could attach to the wrong container — so stop
-    // rather than launch something we cannot describe.
+    // The row's text decides service names and shells, but docker runs the file in composePath. If they differ, stop rather than attach terminals to the wrong container.
     const mirror = ensureComposeMirrored(row)
     if (!mirror.ok) {
       log.error(
@@ -382,13 +322,7 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
     return null
   }
 
-  // A service opts out of terminal attachment with `labels: { demoer.exec: "false" }`.
-  // Such services still run (so they can back proxied ports), but never get a shell
-  // entry, never appear as a terminal tab, and can't be exec'd into over the WS.
-  // `demoer.user` execs the terminal as a specific container user (name or uid,
-  // matching `docker exec -u`). Absent/empty => the image's default user.
-  // `demoer.workdir` execs the terminal in a specific directory (matching
-  // `docker exec -w`). Absent/empty => the image's default workdir.
+  // Labels: `demoer.exec: "false"` keeps a service running but without a terminal; `demoer.user` and `demoer.workdir` match `docker exec -u` and `-w`, defaulting to the image's.
   const serviceNames: string[] = []
   const shells = new Map<string, string>()
   const users = new Map<string, string>()
@@ -407,9 +341,7 @@ export function getSessionInfo(slug: string): TutorialSessionInfo | null {
     return null
   }
 
-  // The primary (default) terminal must be an attachable service: honor the
-  // configured preference when it is one, otherwise use the first attachable
-  // service.
+  // The primary terminal must be attachable; fall back to the first attachable service.
   const primary =
     primaryPreference && serviceNames.includes(primaryPreference)
       ? primaryPreference

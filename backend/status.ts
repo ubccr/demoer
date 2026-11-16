@@ -15,7 +15,6 @@ import type {
 const PROJECT_LABEL = "com.docker.compose.project"
 const SERVICE_LABEL = "com.docker.compose.service"
 
-// The subset of Docker's container stats payload we read.
 interface DockerStats {
   cpu_stats?: {
     cpu_usage?: { total_usage?: number; percpu_usage?: number[] }
@@ -50,8 +49,7 @@ function getHostStatus(): HostStatus {
   }
 }
 
-// Standard Docker CPU% formula. Returns null if the sample lacks the deltas
-// needed (e.g. first read of a just-started container).
+// Returns null when the sample lacks deltas, as on the first read of a new container.
 function calcCpuPercent(stats: DockerStats): number | null {
   const cpuDelta =
     (stats.cpu_stats?.cpu_usage?.total_usage ?? NaN) - (stats.precpu_stats?.cpu_usage?.total_usage ?? NaN)
@@ -78,8 +76,7 @@ async function getContainerLiveStats(
   id: string,
 ): Promise<{ memUsage: number | null; memLimit: number | null; cpuPercent: number | null }> {
   try {
-    // dockerode's stats({ stream: false }) resolves to a single stats object,
-    // but its types model only the streaming overload — narrow at this boundary.
+    // dockerode's stats({ stream: false }) resolves to a single stats object, but its types model only the streaming overload — narrow at this boundary.
     const stats = (await docker.getContainer(id).stats({ stream: false })) as unknown as DockerStats
     const memLimit = stats.memory_stats?.limit
     return {
@@ -93,9 +90,7 @@ async function getContainerLiveStats(
   }
 }
 
-// Attach the owning user + class to each session. Prefers persisted
-// tutorial_session history (survives restarts) and falls back to the live
-// in-memory store for sessions launched by registered users (no class record).
+// Prefers tutorial_session history, which survives restarts; falls back to the in-memory store for registered users, who have no class record.
 async function enrichSessionUsers(sessions: SessionStatus[]): Promise<void> {
   const ids = sessions.map((s) => s.sessionId)
   if (ids.length === 0) return
@@ -140,7 +135,6 @@ async function enrichSessionUsers(sessions: SessionStatus[]): Promise<void> {
   }
 }
 
-// Attach each session's current tutorial page from the durable live_session row.
 async function enrichSessionPages(sessions: SessionStatus[]): Promise<void> {
   const ids = sessions.map((s) => s.sessionId)
   if (ids.length === 0) return
@@ -166,12 +160,10 @@ export async function getStatus(): Promise<StatusResponse> {
     }),
   ])
 
-  // Keep only demoer-managed compose projects.
   const demoer = containers.filter((c) =>
     sessionIdFromProject(c.Labels?.[PROJECT_LABEL]) !== null,
   )
 
-  // Fetch live resource stats for running containers in parallel.
   const liveStats = new Map<string, Awaited<ReturnType<typeof getContainerLiveStats>>>()
   await Promise.all(
     demoer
@@ -179,7 +171,6 @@ export async function getStatus(): Promise<StatusResponse> {
       .map(async (c) => liveStats.set(c.Id!, await getContainerLiveStats(c.Id!))),
   )
 
-  // Group containers into sessions (one compose project == one session/user).
   const byProject = new Map<string, ContainerStatus[]>()
   for (const c of demoer) {
     const project = c.Labels?.[PROJECT_LABEL]
@@ -234,7 +225,6 @@ export async function getStatus(): Promise<StatusResponse> {
   await enrichSessionUsers(sessions)
   await enrichSessionPages(sessions)
 
-  // Newest sessions first.
   sessions.sort((a, b) => b.createdAt - a.createdAt)
 
   const dockerStatus: DockerStatus = {

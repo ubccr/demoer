@@ -52,18 +52,7 @@ import { sniffAssetType, sanitizeAssetName } from "./asset-types.js"
 import { importContent } from "./tutorial-import.js"
 import { findUserSessionForSlug, countLiveSessionsForSlug } from "./sessions.js"
 
-/**
- * Authoring API.
- *
- * Everything here is behind canTeach. Compose editing carries its own, stricter
- * gate and lives in a later milestone — see ALLOW_COMPOSE_EDITING below.
- */
-
-// Editing a compose file is equivalent to root on the host: nothing validates it,
-// so `privileged: true`, a /var/run/docker.sock mount or volumes: ["/:/host"]
-// all give the machine away. DESIGN.md assigns the content directory to the
-// operator, a role with no equivalent in the RBAC model, so this stays off until
-// an operator deliberately turns it on — and even then it is admin-only.
+// Off by default: editing a compose file is equivalent to root on the host, and the lint narrows that without removing it.
 export const COMPOSE_EDITING_ENABLED = process.env.ALLOW_COMPOSE_EDITING === "true"
 
 export const LIMITS = {
@@ -87,11 +76,8 @@ const authoringWriteLimiter = createRateLimiter({ windowMs: 60_000, max: 120 })
 const assetUploadLimiter = createRateLimiter({ windowMs: 60_000, max: 20 })
 const composeSaveLimiter = createRateLimiter({ windowMs: 60_000, max: 30 })
 
-// Matches the app-wide SSE heartbeat so idle presence streams are not reaped by
-// an intermediate proxy.
+// Matches the app-wide SSE heartbeat so idle presence streams are not reaped by an intermediate proxy.
 const PRESENCE_SSE_HEARTBEAT_MS = 25_000
-
-// --- Response shapes ---------------------------------------------------------
 
 export interface AuthoringSummary {
   slug: string
@@ -133,11 +119,8 @@ function summarize(row: TutorialRow): AuthoringSummary {
   }
 }
 
-// --- Helpers -----------------------------------------------------------------
-
 function conflict(c: Context, doc: string, yourRev: number, current: Record<string, unknown>) {
-  // The current document rides along so the conflict UI can offer "keep mine" or
-  // "take theirs" without a second round trip.
+  // The current document rides along so the conflict UI can offer "keep mine" or "take theirs" without a second round trip.
   return c.json(
     {
       error: "conflict",
@@ -195,20 +178,11 @@ function validateConfig(body: Record<string, unknown>): { ok: true; value: {
     }
     if (!tags.includes(tag)) tags.push(tag)
   }
-  // `primary` is not validated against the compose services here: the compose
-  // file may be mid-edit, and rejecting a save because of it would be worse than
-  // the backend's existing fallback to the first attachable service.
+  // `primary` is not validated against the compose services: the compose file may be mid-edit, and launch falls back to the first attachable service.
   return { ok: true, value: { title, description, difficulty, tags, primaryService: str(body.primary) } }
 }
 
-// --- Registration ------------------------------------------------------------
-
-/**
- * Hono context variables shared by every route in the app. Defined here rather
- * than in index.ts so this module can type its handlers against it; index.ts
- * already imports from here, and putting it in types.ts would close a cycle
- * (types -> auth -> db -> schema -> types).
- */
+/** Defined here, not in types.ts, to avoid an import cycle (types -> auth -> db -> schema -> types). */
 export type AppVariables = {
   pending: PendingSession
   user: AuthUser | null
@@ -218,8 +192,7 @@ export type AppVariables = {
 type AuthoringApp = Hono<{ Variables: AppVariables }>
 
 export function registerAuthoringRoutes(app: AuthoringApp): void {
-  // One guard for every authoring route, rather than repeating it on each
-  // handler. Compose writes add their own check on top.
+  // One guard for every authoring route. Compose writes add their own check.
   app.use("/api/authoring/*", async (c, next) => {
     const user = c.get("user")
     if (!user) return c.json({ error: "unauthorized" }, 401)
@@ -231,16 +204,12 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     await next()
   })
 
-  // --- Library -------------------------------------------------------------
-
   app.get("/api/authoring/tutorials", (c) => {
     const rows = listDbTutorials(true)
     const claimed = new Set(rows.map((r) => r.slug))
     const items: AuthoringSummary[] = rows.map(summarize)
 
-    // Tutorials that exist only on disk are listed too, marked read-only, with
-    // an import action. They are a supported way to publish and must not simply
-    // disappear from the author's view.
+    // Disk-only tutorials are listed read-only with an import action.
     for (const t of listDiskTutorials()) {
       if (claimed.has(t.slug)) continue
       items.push({
@@ -280,8 +249,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     })
   })
 
-  // --- Create / delete -----------------------------------------------------
-
   app.post("/api/authoring/tutorials", async (c) => {
     const user = c.get("user")!
     const body = await readJson(c)
@@ -300,8 +267,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     }
 
     if (getDbTutorialBySlug(slug)) return c.json({ error: "That name is already taken" }, 409)
-    // Also refuse a slug that names an existing content directory: creating one
-    // would adopt an operator's build context by surprise.
+    // Also refuse a slug that names an existing content directory: creating one would adopt an operator's build context by surprise.
     if (readConfigFromDisk(slug)) {
       return c.json({ error: "A tutorial with that name already exists on disk" }, 409)
     }
@@ -315,8 +281,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     const row = insertTutorial({ slug, ...cfg.value, composeText: STARTER_COMPOSE, authorId: user.id })
     insertPage(row.id, 1, STARTER_PAGE(cfg.value.title))
 
-    // Write the starter compose immediately so content/<slug>/container/ exists
-    // from the outset and the tutorial is launchable as soon as it is published.
+    // Written now so content/<slug>/container/ exists and the tutorial is launchable once published.
     const mirror = writeComposeMirror(row)
     recordEvent({ type: "tutorial.create", userId: user.id, slug })
     return c.json({ ...summarize(getDbTutorialBySlug(slug)!), mirror }, 201)
@@ -338,9 +303,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
 
     deleteTutorialRow(row.id)
     recordEvent({ type: "tutorial.delete", userId: user.id, slug: row.slug })
-    // The content directory is deliberately left alone: it may hold a large build
-    // context an operator owns, and a recursive delete on an operator path is not
-    // worth the blast radius.
+    // The content directory is left alone on purpose: it may hold a build context an operator owns.
     return c.json({ ok: true, contentDirRetained: `${getContentDir()}/${row.slug}` })
   })
 
@@ -361,8 +324,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     recordEvent({ type: "tutorial.create", userId: user.id, slug, detail: "imported from disk" })
     return c.json({ ok: true, result })
   })
-
-  // --- Config --------------------------------------------------------------
 
   app.post("/api/authoring/tutorials/:slug/config", async (c) => {
     const user = c.get("user")!
@@ -406,8 +367,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     }
 
     if (body.published) {
-      // Publishing a tutorial whose compose is not on disk would put learners in
-      // front of containers built from the wrong definition.
+      // Publishing a tutorial whose compose is not on disk would put learners in front of containers built from the wrong definition.
       if (row.composeMirrorError) {
         return c.json(
           { error: `Cannot publish: the compose file could not be written to disk (${row.composeMirrorError})` },
@@ -430,14 +390,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
         return c.json({ error: "Cannot publish a tutorial with no pages" }, 422)
       }
 
-      // The compose gate. A warning stops nothing on the save or launch paths,
-      // so an author can work on, and test, a tutorial that is not finished
-      // yet. Publication is where it has to be clean, because that is the point
-      // where the file starts running for people who did not write it.
-      //
-      // Errors are included even though a save already blocks them: an admin
-      // may have acknowledged one, and an acknowledgement is permission to keep
-      // working, not permission to ship.
+      // Publishing needs a clean lint; saving and launching do not, so authors can test unfinished work. Errors count too: an admin's acknowledgement is permission to keep working, not to ship.
       const parsed = parseYamlSafely<unknown>(row.composeText, { slug: row.slug })
       const lint =
         parsed === null && row.composeText.trim()
@@ -474,8 +427,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     })
     return c.json({ status: body.published ? "published" : "draft", rev: next })
   })
-
-  // --- Pages ---------------------------------------------------------------
 
   app.get("/api/authoring/tutorials/:slug/pages/:pageId", (c) => {
     const row = requireRow(c)
@@ -519,24 +470,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     }
   })
 
-  // --- Compose -------------------------------------------------------------
-  //
-  // Reading is canTeach. Writing is canTeach AND the operator having turned
-  // ALLOW_COMPOSE_EDITING on. An unvalidated compose file is equivalent to root
-  // on the host, and the lint below narrows that without removing it — a
-  // determined author can still write something dangerous the rules miss.
-  //
-  // What separates a teacher from an admin is not the save, it is the override.
-  // A lint *error* is a rule nobody should need to break — privileged, a docker
-  // socket, a host namespace, a fixed host port — so it blocks the save, and
-  // only an admin may acknowledge one and save anyway. A *warning* blocks
-  // nothing here: an author has to be able to save and launch work in progress.
-  // It is publication that requires a clean file (see the status route), which
-  // puts the gate where learners actually arrive.
-  //
-  // adopt-disk stays admin-only. It takes a file written outside the app and
-  // makes it the saved version without linting it at all, which is a different
-  // act from editing.
+  // Reading is canTeach; writing also needs ALLOW_COMPOSE_EDITING. A lint error blocks the save unless an admin acknowledges it; a warning blocks only publication. adopt-disk is admin-only because it saves a file without linting it.
 
   app.get("/api/authoring/tutorials/:slug/compose", (c) => {
     const user = c.get("user")!
@@ -552,13 +486,10 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     return c.json({
       text: row.composeText,
       rev: row.composeRev,
-      // The client re-runs these same rules as the author types, and two of them
-      // (no-attachable-service, primary-not-attachable) need to know which
-      // service the settings name as primary.
+      // Two client-side rules (no-attachable-service, primary-not-attachable) need the primary service.
       primaryService: row.primaryService,
       editable: canTeach(user) && COMPOSE_EDITING_ENABLED,
-      // Whether this caller may save past a lint error. The server checks it
-      // again on save; this only decides whether the UI offers the button.
+      // The server checks this again on save; here it only decides whether the UI offers the button.
       canOverrideLint: isAdmin(user) && COMPOSE_EDITING_ENABLED,
       composeEditingEnabled: COMPOSE_EDITING_ENABLED,
       lint,
@@ -571,8 +502,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
         diskText: mirror.diskText,
       },
       mirrorError: row.composeMirrorError,
-      // The build context is not editable here, but an author needs to see it —
-      // otherwise a ${VAR} from container/.env looks undefined.
+      // Listed so a ${VAR} from container/.env does not look undefined to the author.
       buildContext: listBuildContext(row.slug),
       liveSessions: countLiveSessionsForSlug(row.slug),
     })
@@ -600,17 +530,14 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       return c.json({ error: "The compose file is too large" }, 413)
     }
 
-    // parseYamlSafely also enforces the byte, alias and node-count ceilings that
-    // stop a YAML bomb from pinning the process.
+    // parseYamlSafely also enforces the size limits that stop a YAML bomb.
     const parsed = parseYamlSafely<unknown>(body.text, { slug: row.slug, source: "save" })
     if (parsed === null) {
       return c.json({ error: "That is not valid YAML, or it is too large to parse safely" }, 400)
     }
 
     const lint = lintCompose(parsed, { primaryService: row.primaryService })
-    // Only an admin may wave an error through. A teacher sending the same
-    // acknowledge list gets no benefit from it — the client hides the button,
-    // and this is what makes hiding it more than decoration.
+    // Checked server-side: hiding the button in the client is not enough.
     const mayOverride = isAdmin(user)
     const acknowledged = new Set(
       mayOverride && Array.isArray(body.acknowledge)
@@ -625,13 +552,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       )
     }
 
-    // The editor sends the file whether or not it was typed in, because the
-    // checks above only run on a save and an author has to be able to ask for
-    // them. Text that already matches gets no new revision and no history entry
-    // — five identical versions would push the real ones out — and it cannot
-    // lose a revision race either, there being nothing to overwrite. The disk
-    // copy is still rewritten below: pressing Save is what the drift warning
-    // tells the author to do.
+    // Unchanged text gets no new revision or history entry, but the disk copy is still rewritten: Save is what the drift warning tells the author to press.
     const unchanged = body.text === row.composeText
     const nextRev = unchanged ? row.composeRev : updateComposeText(row.id, rev, body.text, user.id)
     if (nextRev === null) {
@@ -639,9 +560,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       return conflict(c, "compose", rev, { rev: cur.composeRev, text: cur.composeText })
     }
 
-    // Write through to disk. The DB save has already succeeded, so a failure
-    // here is reported rather than rolled back — losing the author's work would
-    // be the worse outcome — but it does block publishing.
+    // A mirror failure is reported, not rolled back: losing the author's work would be worse. It does block publishing.
     const updated = getDbTutorialBySlug(row.slug)!
     const mirror = writeComposeMirror(updated)
     if (!mirror.ok && updated.status === "published") {
@@ -670,8 +589,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     })
   })
 
-  // Replace the editor's text with whatever is on disk, for when someone edited
-  // the file outside the app and that version is the one to keep.
   app.post("/api/authoring/tutorials/:slug/compose/adopt-disk", async (c) => {
     const user = c.get("user")!
     if (!COMPOSE_EDITING_ENABLED || !isAdmin(user)) return c.json({ error: "forbidden" }, 403)
@@ -696,12 +613,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     return c.json({ rev: nextRev, text: mirror.diskText })
   })
 
-  // --- History -------------------------------------------------------------
-  //
-  // Read access matches the document being listed: everything under authoring
-  // is canTeach, and compose is canTeach to read. Editing rights do not come
-  // into it — the History tab shows what happened, it does not change anything.
-
   app.get("/api/authoring/tutorials/:slug/history", (c) => {
     const row = requireRow(c)
     if (!row) return c.json({ error: "not found" }, 404)
@@ -709,8 +620,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     const kind = c.req.query("doc") === "compose" ? "compose" : "page"
     const pageId = kind === "compose" ? null : (c.req.query("pageId") ?? "")
     if (kind === "page") {
-      // Without this a caller could read any page's history through any
-      // tutorial's URL, which is the only authorization this route owns.
+      // Without this check a caller could read any page's history through any tutorial's URL.
       const page = pageId ? getPage(pageId) : null
       if (!page || page.tutorialId !== row.id) return c.json({ error: "not found" }, 404)
     }
@@ -724,22 +634,13 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
   app.get("/api/authoring/tutorials/:slug/history/:revisionId", (c) => {
     const row = requireRow(c)
     if (!row) return c.json({ error: "not found" }, 404)
-    // Scoped to this tutorial, so a revision id belonging to another one reads
-    // as missing rather than as somebody else's text.
+    // Scoped to this tutorial, so a revision id belonging to another one reads as missing rather than as somebody else's text.
     const content = getRevisionContent(row.id, c.req.param("revisionId"))
     if (content === null) return c.json({ error: "not found" }, 404)
     return c.json({ content })
   })
 
-  // --- Presence ------------------------------------------------------------
-  //
-  // One stream per tutorial, carrying every document in it. Browsers cap around
-  // six connections per origin and the sidebar already holds one open, so a
-  // stream per page would exhaust the budget quickly.
-  //
-  // SSE rather than a WebSocket on purpose: the WS path goes through the
-  // hand-rolled upgrade router in index.ts, which multiplexes against the host
-  // proxy. That is not worth touching to deliver one small object every 15s.
+  // One stream per tutorial, not per page: browsers allow about six connections per origin. SSE, not a WebSocket, to stay out of the upgrade router in index.ts.
 
   app.get("/api/authoring/tutorials/:slug/presence/events", (c) => {
     const slug = c.req.param("slug") ?? ""
@@ -798,8 +699,6 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     return c.json({ ok: true })
   })
 
-  // --- Assets --------------------------------------------------------------
-
   app.post("/api/authoring/tutorials/:slug/assets", async (c) => {
     const user = c.get("user")!
     const row = requireRow(c)
@@ -808,9 +707,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       return c.json({ error: "Too many uploads — try again shortly" }, 429)
     }
 
-    // Reject on the declared length before parseBody buffers the whole request
-    // into memory. A chunked upload carries no Content-Length, so the parsed
-    // size is checked again below.
+    // Reject on the declared length before parseBody buffers the request. A chunked upload has no Content-Length, so the parsed size is checked again below.
     const declared = Number(c.req.header("content-length") ?? 0)
     if (declared > LIMITS.maxAssetBytes + 8192) {
       return c.json({ error: "That image is too large" }, 413)
@@ -833,9 +730,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
       return c.json({ error: "This tutorial has no room left for more images" }, 507)
     }
 
-    // The type comes from the bytes, never from the upload's Content-Type or its
-    // extension — both are caller-controlled, and this value is echoed back in a
-    // response header from our own origin.
+    // The type comes from the bytes: Content-Type and the extension are caller-controlled, and this value is echoed in a response header.
     const contentType = sniffAssetType(data)
     if (!contentType) {
       return c.json({ error: "Only PNG, JPEG, GIF and WebP images are supported" }, 415)
@@ -873,8 +768,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     const asset = listDbAssets(row.id).find((a) => a.id === c.req.param("assetId"))
     if (!asset) return c.json({ error: "not found" }, 404)
 
-    // Deleting an image that pages still reference turns them into broken
-    // markdown, so name the pages and make the caller confirm.
+    // Deleting an image that pages still reference turns them into broken markdown, so name the pages and make the caller confirm.
     const referencedBy = listDbPages(row.id)
       .filter((p) => p.content.includes(asset.name))
       .map((p) => p.id)
@@ -891,8 +785,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     return c.json({ ok: true, referencedBy })
   })
 
-  // Registered before /pages/:pageId — otherwise this literal path is captured
-  // by the parameter route as pageId="reorder" and 404s.
+  // Registered before /pages/:pageId — otherwise this literal path is captured by the parameter route as pageId="reorder" and 404s.
   app.post("/api/authoring/tutorials/:slug/pages/reorder", async (c) => {
     const row = requireRow(c)
     if (!row) return c.json({ error: "not found" }, 404)

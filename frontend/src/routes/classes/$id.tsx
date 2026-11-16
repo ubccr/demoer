@@ -40,7 +40,6 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
-// Human-readable time left until a class expires; refreshed by the page's poll.
 function fmtRemaining(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now()
   if (ms <= 0) return "Expiring…"
@@ -92,8 +91,7 @@ function ClassDetailPage() {
   const [extending, setExtending] = useState(false)
   const [savingJoin, setSavingJoin] = useState(false)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-  // A toggle in flight is newer than anything the 4s poll can report, so the
-  // poll must not overwrite it and flicker the switch back.
+  // A toggle in flight is newer than anything the 4s poll can report, so the poll must not overwrite it and flicker the switch back.
   const savingJoinRef = useRef(false)
 
   const cls = data.class

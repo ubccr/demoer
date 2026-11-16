@@ -16,14 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { EyeIcon, EyeOffIcon } from "lucide-react"
 
-/**
- * The editor for one page.
- *
- * It owns no text. The draft lives in usePageDrafts, above the mount, because
- * saving is explicit now and an author who switches pages before pressing Save
- * must not lose what they typed. This component fetches a page the first time
- * it is opened, hands the text to the store, and from then on is a view.
- */
+/** Owns no text: the draft lives in usePageDrafts, above the mount, so switching pages before saving loses nothing. */
 export function PageEditor({
   slug,
   pageId,
@@ -65,8 +58,6 @@ export function PageEditor({
   const onChange = useCallback((next: string) => onEdit(pageId, { content: next }), [onEdit, pageId])
   const binding = useControlledBinding(draft?.content ?? "", onChange)
 
-  // Rebuilt whenever the asset list or page count changes so the linter always
-  // validates against the tutorial's current state.
   const lintSources = useMemo(
     () => [createMarkdownLinter(() => ({ assetNames, pageCount }))],
     [assetNames, pageCount],
@@ -112,9 +103,7 @@ export function PageEditor({
 
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="editor" defaultSize={showPreview ? 50 : 100} minSize={25}>
-          {/* Keyed on the page so switching pages gives CodeMirror a fresh
-              document rather than a mutated one, which would otherwise carry
-              the previous page's undo history. */}
+          {/* Keyed on the page so CodeMirror gets a fresh document and not the previous page's undo history. */}
           <CodeMirrorEditor
             key={pageId}
             binding={binding}

@@ -10,10 +10,7 @@ import { useTheme } from "@/components/theme-provider"
 import type { EditorBinding } from "./editor-binding"
 
 export interface CodeMirrorEditorProps {
-  /**
-   * Who owns the text. Never a value/onChange pair — see editor-binding.ts for
-   * why that indirection is load-bearing.
-   */
+  /** Never a value/onChange pair; see editor-binding.ts. */
   binding: EditorBinding
   language: "markdown" | "yaml"
   lintSources?: LintSource[]
@@ -34,9 +31,7 @@ export function CodeMirrorEditor({
 }: CodeMirrorEditorProps) {
   const { resolvedTheme } = useTheme()
 
-  // Must be memoised. @uiw/react-codemirror reconfigures whenever this array's
-  // identity changes, and an inline array would rebuild the editor on every
-  // render — destroying the selection and the undo history as it went.
+  // Must be memoised: @uiw/react-codemirror reconfigures when this array's identity changes, destroying the selection and undo history.
   const extensions = useMemo<Extension[]>(() => {
     const base: Extension[] = [
       language === "markdown" ? markdown() : yaml(),
@@ -46,8 +41,7 @@ export function CodeMirrorEditor({
           key: "Mod-s",
           preventDefault: true,
           run: () => {
-            // Same intent as the Save button, so the same force: asking to save
-            // a file you have not typed in has to reach the server.
+            // Forced, like the Save button: saving an untouched file must still reach the server.
             void binding.save({ force: true })
             return true
           },
@@ -79,8 +73,7 @@ export function CodeMirrorEditor({
         foldGutter: language === "yaml",
         highlightActiveLine: false,
         highlightActiveLineGutter: false,
-        // Tab indents YAML, where structure is significant. In markdown it must
-        // stay a focus move, or keyboard users get trapped in the editor.
+        // Tab indents YAML, where structure is significant. In markdown it must stay a focus move, or keyboard users get trapped in the editor.
         indentOnInput: language === "yaml",
       }}
       indentWithTab={language === "yaml"}

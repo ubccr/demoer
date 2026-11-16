@@ -33,8 +33,7 @@ describe("usePageDrafts", () => {
     expect(view.result.current.drafts.p2?.dirty).toBe(false)
   })
 
-  // The seed runs whenever a page is opened; it must not discard what the
-  // author typed the last time they were on it.
+  // The seed runs whenever a page is opened; it must not discard what the author typed the last time they were on it.
   it("does not overwrite an edited draft when the page is opened again", () => {
     const view = seeded()
     act(() => view.result.current.edit("p1", { content: "mine" }))
@@ -78,11 +77,7 @@ describe("usePageDrafts", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  /**
-   * A conflict stops the run. Continuing would keep writing pages while the
-   * author is being asked about one they cannot see, and the count reported
-   * back has to be the number actually written.
-   */
+  /** A conflict stops the run, and the reported count is the number actually written. */
   it("stops at a conflict and names the page", async () => {
     vi.spyOn(api, "apiFetch").mockImplementation(async (path: string) => {
       if (path.endsWith("p1")) return { rev: 2 } as never

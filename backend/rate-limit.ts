@@ -1,6 +1,4 @@
-// Minimal fixed-window, per-key, in-memory rate limiter. Per-process only —
-// enough to blunt brute force against guessable inputs (invite codes), not a
-// substitute for an edge/WAF rate limit in a multi-instance deployment.
+// Per-process and in-memory: it blunts brute force on guessable inputs but does not replace an edge rate limit when there are several instances.
 
 export interface RateLimiterOptions {
   windowMs: number

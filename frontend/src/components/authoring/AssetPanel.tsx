@@ -37,8 +37,7 @@ export function AssetPanel({
       for (const file of Array.from(files)) {
         const form = new FormData()
         form.append("file", file)
-        // Not apiFetch: the browser must set the multipart boundary itself, so
-        // no Content-Type header can be supplied here.
+        // Not apiFetch: the browser must set the multipart boundary itself, so no Content-Type header can be supplied here.
         const res = await fetch(`/api/${`authoring/tutorials/${slug}/assets`}`, {
           method: "POST",
           credentials: "include",

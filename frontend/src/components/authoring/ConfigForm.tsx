@@ -55,8 +55,7 @@ export function ConfigForm({
       onSaved()
     } catch (err) {
       if (err instanceof ApiError && isConflict(err.body)) {
-        // Settings are a handful of short fields, so reloading is a kinder
-        // resolution than a three-way merge dialog.
+        // Reload instead of a merge dialog: settings are a handful of short fields.
         toast.error("Someone else changed these settings. Reloading their version.")
         onSaved()
       } else {

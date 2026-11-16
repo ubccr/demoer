@@ -4,23 +4,17 @@ import { dirname, resolve } from "node:path";
 import tsConfigPaths from "vite-tsconfig-paths";
 import viteReact from "@vitejs/plugin-react";
 
-// Deliberately separate from vite.config.ts rather than a `test` block inside
-// it. The app config runs the TanStack Router plugin, which regenerates
-// routeTree.gen.ts as a side effect — not something a test run should do. Tests
-// import components directly, so only React and path aliases are needed.
+// Separate from vite.config.ts on purpose: that config runs the TanStack Router plugin, which regenerates routeTree.gen.ts as a side effect.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
 export default defineConfig({
   plugins: [tsConfigPaths({ projects: ["./tsconfig.json"] }), viteReact()],
-  // Mirrors vite.config.ts: both aliases below point above this directory, and
-  // frontend/pnpm-workspace.yaml stops Vite's workspace-root search here. Without
-  // this, `?raw` imports of the docs are refused with "Denied ID".
+  // Without this, `?raw` imports of the docs are refused with "Denied ID" (see vite.config.ts).
   server: { fs: { allow: [repoRoot] } },
   resolve: {
     alias: {
       "@": resolve(dirname(fileURLToPath(import.meta.url)), "./src"),
       "~": resolve(dirname(fileURLToPath(import.meta.url)), "./src"),
-      // Mirrors vite.config.ts — see the comments there.
       "@shared/compose-lint": resolve(
         dirname(fileURLToPath(import.meta.url)),
         "../backend/compose-lint.ts",

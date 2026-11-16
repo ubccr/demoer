@@ -3,15 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button"
 import { AlertCircleIcon } from "lucide-react"
 
-/**
- * Shown when the server refuses a compose save because the lint found errors.
- *
- * An error is a rule that should not need breaking — privileged, a docker
- * socket, a host namespace, a fixed host port. Everyone sees the same list of
- * what has to change. Only an admin is offered the way past it, and the
- * server enforces that independently: a teacher who sends the same
- * acknowledgement gets the same refusal.
- */
+/** Only an admin is offered the override, and the server enforces that independently. */
 export function LintBlockDialog({
   blocking,
   canOverride,

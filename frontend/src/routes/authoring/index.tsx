@@ -32,15 +32,13 @@ export const Route = createFileRoute("/authoring/")({
     if (!session?.user) throw redirect({ to: "/login" })
     if (!canTeach(session.user)) throw redirect({ to: "/" })
   },
-  // Annotated rather than inferred: the component below reads Route.useLoaderData(),
-  // which makes the inference circular and silently degrades it to `any`.
+  // Annotated rather than inferred: the component below reads Route.useLoaderData(), which makes the inference circular and silently degrades it to `any`.
   loader: async (): Promise<AuthoringLibrary> =>
     apiFetch<AuthoringLibrary>("/authoring/tutorials"),
   component: AuthoringLibraryPage,
 })
 
-// A slug becomes a directory name and a URL segment, so it is normalised as the
-// author types rather than rejected after the fact.
+// A slug becomes a directory name and a URL segment, so it is normalised as the author types rather than rejected after the fact.
 function slugify(raw: string): string {
   return raw
     .toLowerCase()
@@ -50,8 +48,7 @@ function slugify(raw: string): string {
 }
 
 function AuthoringLibraryPage() {
-  // The state type is pinned explicitly: Route.useLoaderData() does not carry the
-  // loader's return type through to here, and everything below reads `data`.
+  // The state type is pinned explicitly: Route.useLoaderData() does not carry the loader's return type through to here, and everything below reads `data`.
   const [data, setData] = useState<AuthoringLibrary>(Route.useLoaderData())
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
@@ -183,8 +180,7 @@ function TutorialRow({ t, onImport }: { t: AuthoringSummary; onImport: () => voi
 function NewTutorialDialog({ onCreated }: { onCreated: (slug: string) => void }) {
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("")
-  // Track whether the author has taken over the slug, so typing a title stops
-  // overwriting a deliberate choice.
+  // Track whether the author has taken over the slug, so typing a title stops overwriting a deliberate choice.
   const [slugTouched, setSlugTouched] = useState(false)
   const [busy, setBusy] = useState(false)
 

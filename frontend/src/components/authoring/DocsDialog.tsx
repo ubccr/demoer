@@ -10,22 +10,12 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 
-// Sibling documents that are not bundled still have to go somewhere. This is the
-// one place a github.com URL belongs: the guides themselves are served from the
-// binary, and only their links to DESIGN.md and README.md still point outward.
+// For links to documents that are not bundled (DESIGN.md, README.md).
 const REPO_BLOB = "https://github.com/ubccr/demoer/blob/main"
 
 export type DocId = "writing-tutorials" | "secure-tutorials"
 
-/**
- * The author-facing documentation, bundled at build time.
- *
- * Each entry's `load` is a distinct literal `import()` so Rollup can give each
- * document its own chunk — a reader who opens one does not download the other.
- * `file` is what the markdown's own cross-links are matched against, which is
- * what turns "read the security guide" inside one document into a tab switch
- * rather than a trip to GitHub.
- */
+/** Each `load` is a distinct literal `import()` so Rollup gives each document its own chunk. `file` is what the markdown's cross-links are matched against. */
 const DOCS: Record<
   DocId,
   { title: string; tab: string; blurb: string; file: string; load: () => Promise<{ default: string }> }
@@ -72,11 +62,7 @@ function textOf(node: unknown): string {
   return ""
 }
 
-/**
- * Find the heading a `section` refers to. Accepts either a number, which is how
- * lint findings cite the security guide's numbered sections, or a heading slug,
- * so the unnumbered guide can be deep-linked the same way.
- */
+/** Accepts a section number (how lint findings cite the security guide) or a heading slug. */
 function findHeading(container: HTMLElement, section: string): Element | null {
   for (const h of container.querySelectorAll("h2, h3")) {
     const text = h.textContent ?? ""
@@ -85,14 +71,7 @@ function findHeading(container: HTMLElement, section: string): Element | null {
   return null
 }
 
-/**
- * The bundled author documentation, shown in place rather than on GitHub.
- *
- * `doc` and `section` are the entry point: a lint finding opens the security
- * guide at the rule that fired, so the reason a check exists is one click from
- * the check itself. Both are re-applied whenever the dialog opens, so reopening
- * the same finding lands in the same place after the reader has browsed away.
- */
+/** `doc` and `section` are re-applied whenever the dialog opens, so reopening a finding lands in the same place. */
 export function DocsDialog({
   open,
   doc,
@@ -110,8 +89,6 @@ export function DocsDialog({
   const [failed, setFailed] = useState<Partial<Record<DocId, true>>>({})
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  // Opening is what re-applies the caller's request; browsing inside the dialog
-  // is free to diverge from it until the next open.
   useEffect(() => {
     if (!open) return
     setActive(doc)
@@ -133,15 +110,13 @@ export function DocsDialog({
 
   const md = loaded[active]
 
-  // Scroll once the markdown is in the DOM. Depends on the document as well as
-  // the target, since switching tabs must return to the top.
+  // Depends on the document as well as the target: switching tabs must return to the top.
   useEffect(() => {
     if (!open || md === undefined) return
     const container = scrollRef.current
     if (!container) return
     const heading = target ? findHeading(container, target) : null
-    // A finding may cite a section this build does not have, if the rules and
-    // the prose ever drift. Falling back to the top beats scrolling nowhere.
+    // A finding may cite a section this build lacks; fall back to the top.
     if (heading) heading.scrollIntoView({ block: "start" })
     else container.scrollTop = 0
   }, [open, md, active, target])
@@ -159,9 +134,7 @@ export function DocsDialog({
         <DialogHeader className="border-b border-border p-4 pr-12">
           <DialogTitle>{meta.title}</DialogTitle>
           <DialogDescription>{meta.blurb}</DialogDescription>
-          {/* Deliberately toggle buttons rather than role="tab": a real tablist
-              owes the reader arrow-key navigation, and these do not implement
-              it. aria-pressed says what is true without overclaiming. */}
+          {/* Toggle buttons, not role="tab": a real tablist owes arrow-key navigation, which these do not implement. */}
           <div className="mt-1 flex gap-1">
             {DOC_IDS.map((id) => (
               <button
@@ -220,8 +193,7 @@ export function DocsDialog({
                     !/^[a-z][a-z0-9+.-]*:/i.test(href) &&
                     !href.startsWith("#")
 
-                  // A link to the other bundled document switches tabs instead
-                  // of leaving the app.
+                  // A link to the other bundled document switches tabs instead of leaving the app.
                   const sibling =
                     relative && DOC_IDS.find((id) => DOCS[id].file === href?.replace(/^\.\//, ""))
                   if (sibling) {
@@ -236,8 +208,7 @@ export function DocsDialog({
                     )
                   }
 
-                  // Anything else relative points at a document that is not
-                  // bundled; it would resolve against the SPA route and 404.
+                  // Anything else relative points at a document that is not bundled; it would resolve against the SPA route and 404.
                   return (
                     <a
                       href={relative ? `${REPO_BLOB}/docs/${href}`.replace("/docs/../", "/") : href}

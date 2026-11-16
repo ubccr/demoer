@@ -100,10 +100,7 @@ type LaunchState =
     }
   | { status: "error"; message: string };
 
-// A single terminal tab. Base tabs (one per compose service) are non-closable;
-// extra tabs are user-added shells into a chosen service and can be closed. Each
-// tab id keys both its <Terminal> instance and its connection-state entry, so two
-// shells into the same service stay distinct.
+// Base tabs (one per compose service) cannot be closed; extra tabs are user-added shells. The tab id keys the <Terminal> and its connection state, so two shells into one service stay distinct.
 type TermTab = {
   id: string;
   service: string | undefined;
@@ -111,9 +108,7 @@ type TermTab = {
   closable: boolean;
 };
 
-// Layout preference: "auto" follows the viewport (vertical on narrow screens),
-// while an explicit choice overrides it. Persisted across reloads; panel sizes
-// and the tutorial's collapsed state are persisted separately via useDefaultLayout.
+// "auto" follows the viewport; an explicit choice overrides it.
 const ORIENTATION_KEY = "demoer.tutorialLayout.orientation";
 type OrientationPref = "auto" | "horizontal" | "vertical";
 
@@ -127,9 +122,7 @@ function readOrientationPref(): OrientationPref {
   return "auto";
 }
 
-// Collapse docker-compose pull output the way the docker CLI does: one line per
-// layer/image/container, keyed by its leading id, so repeated progress updates
-// rewrite their row in place instead of scrolling forever.
+// One row per layer, keyed by its leading id, so progress updates rewrite in place like the docker CLI.
 function pullKey(line: string): string {
   const parts = line.split(/\s+/);
   const first = parts[0] ?? line;
@@ -147,25 +140,17 @@ function TutorialPage() {
   } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [launch, setLaunch] = useState<LaunchState>({ status: "idle" });
-  // Live docker-pull output shown while the session is being created; cleared
-  // (unmounted) once the terminal takes over.
   const [pullLog, setPullLog] = useState<Map<string, string>>(() => new Map());
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState<null | "reset">(null);
-  // User-added terminals (extra shells beyond the one-per-service base tabs) and
-  // the id of the currently selected tab. Reset whenever the session relaunches.
+  // Reset whenever the session relaunches.
   const [extraTerms, setExtraTerms] = useState<TermTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | undefined>(undefined);
-  // The tab to give keyboard focus on mount — set when the user adds a terminal
-  // so the new shell is ready to type into. Only that Terminal reads it (at mount).
+  // Set when the user adds a terminal; only that Terminal reads it, at mount.
   const [focusTermId, setFocusTermId] = useState<string | undefined>(undefined);
   const { setActiveSession } = useActiveSession();
 
-  // --- Layout: collapsible tutorial pane + horizontal/vertical split ---
-  // Panel sizes and the tutorial's collapsed state are persisted (and restored
-  // on mount) by useDefaultLayout; the orientation preference is persisted below.
   const tutorialPanelRef = usePanelRef();
-  // Scroll container for the markdown page; reset to top when the page changes.
   const pageScrollRef = useRef<HTMLDivElement>(null);
   const layout = useDefaultLayout({
     id: "demoer.tutorialLayout",
@@ -182,7 +167,6 @@ function TutorialPage() {
   const effectiveOrientation =
     orientationPref === "auto" ? autoOrientation : orientationPref;
 
-  // While in "auto" mode, track the viewport so the split follows narrow/wide screens live.
   useEffect(() => {
     const mql = window.matchMedia("(max-width: 767px)");
     const onChange = () =>
@@ -215,8 +199,7 @@ function TutorialPage() {
   const currentPage = Math.min(page - 1, tutorial.pages.length - 1);
   const totalPages = tutorial.pages.length;
 
-  // Each page swaps content into the same scroll container, which keeps its
-  // scrollTop from the previous page. Snap back to the top on page change.
+  // Each page swaps content into the same scroll container, which keeps its scrollTop from the previous page. Snap back to the top on page change.
   useEffect(() => {
     pageScrollRef.current?.scrollTo({ top: 0 });
   }, [currentPage]);
@@ -265,9 +248,7 @@ function TutorialPage() {
         proxyConfig: result.proxyConfig,
         sessionStatus: result.status,
       });
-      // Record the session in the URL. We intentionally do NOT seed `service`
-      // here: leaving it empty makes the selection effect default to the first
-      // tab. An explicit `?service=` (deep link / restored URL) is still honored.
+      // `service` is deliberately not seeded: empty makes the selection default to the first tab, and an explicit `?service=` is still honored.
       navigate({
         search: (prev: SearchParams) => ({
           ...prev,
@@ -277,8 +258,7 @@ function TutorialPage() {
       });
     };
 
-    // Subscribe to a launch progress stream (by launchId or sessionId). Buffered
-    // history replays on connect, so a returning client sees the messages so far.
+    // Buffered history replays on connect, so a returning client sees the messages so far.
     const subscribe = (
       id: string,
       onTerminal: (phase: "ready" | "error", message: string) => void,
@@ -319,9 +299,7 @@ function TutorialPage() {
       });
     };
 
-    // A session is mid-creation (typically a launch we navigated away from).
-    // Follow its durable sessionId stream — replaying messages so far — and finish
-    // once it reports ready (re-fetch the now-running session) or errors.
+    // A launch we navigated away from: follow its sessionId stream until it reports ready or errors.
     const followCreating = (sessionId: string) =>
       new Promise<void>((resolve) => {
         subscribe(sessionId, async (phase, message) => {
@@ -361,8 +339,7 @@ function TutorialPage() {
           }
         }
 
-        // Fresh launch: open the progress stream first, then POST with its id so
-        // the backend can report download/extract/start steps as they happen.
+        // Open the progress stream first, then POST with its id.
         const launchId = crypto.randomUUID();
         subscribe(launchId, () => {
           /* fresh-launch completion is driven by the POST result below */
@@ -404,14 +381,10 @@ function TutorialPage() {
         proxyConfig: launch.proxyConfig,
       });
     }
-    // Intentionally no cleanup: the active session persists in the sidebar
-    // after leaving the tutorial page so the user can navigate back to it.
-    // It's replaced when another tutorial launches and cleared on sign-out.
+    // Intentionally no cleanup: the active session persists in the sidebar after leaving the tutorial page so the user can navigate back to it. It's replaced when another tutorial launches and cleared on sign-out.
   }, [launch.status, tutorial.slug]);
 
-  // Report the reader's current tutorial page (1-based) to the backend so it's
-  // stored on the live session and shown on the admin status page. Fires when
-  // the session goes live (initial page) and on each page navigation.
+  // Fires when the session goes live and on each page navigation.
   const readySessionId =
     launch.status === "ready" ? launch.sessionId : undefined;
   useEffect(() => {
@@ -425,18 +398,12 @@ function TutorialPage() {
     });
   }, [readySessionId, currentPage]);
 
-  // Ids of the base tabs, read by syncTerminals below (which is defined before
-  // baseTabs exists). Refreshed each render, so reads are always current.
+  // Ids of the base tabs, read by syncTerminals below (which is defined before baseTabs exists). Refreshed each render, so reads are always current.
   const baseTabIdsRef = useRef<string[]>([]);
-  // Every termId the server has ever reported. A tab is only pruned once it has
-  // been confirmed: a terminal the user just added exists as a tab before its
-  // exec does, and a sync racing the WebSocket must not yank it.
+  // A tab is pruned only once the server has reported it: a new tab exists before its exec does, and a sync racing the WebSocket must not remove it.
   const confirmedTermIds = useRef<Set<string>>(new Set());
 
-  // Reconcile the tab bar against the session's live terminals, in both
-  // directions: adopt shells this client doesn't know about (a reload, or a tab
-  // opened in another browser tab) and drop tabs whose shell is gone. Execs
-  // outlive the WebSocket, so the server's list — not local state — is the truth.
+  // Execs outlive the WebSocket, so the server's list is the truth: adopt shells this client does not know and drop tabs whose shell is gone.
   const syncTerminals = useCallback(() => {
     if (!readySessionId) return;
     apiFetch<{ terminals: { termId: string; service: string }[] }>(
@@ -452,11 +419,7 @@ function TutorialPage() {
         setExtraTerms((prev) => {
           const kept = prev.filter((t) => !stale(t.id));
           const known = new Set([...baseIds, ...kept.map((t) => t.id)]);
-          // Number new tabs per service, the way addTerminal does — the base tab
-          // is implicitly (1), so extras start at (2). Counting across the whole
-          // list instead would label one extra `app` and one extra `db` as
-          // "app (2)" and "db (3)".
-          // Keyed loosely because a base-less tab can carry an undefined service.
+          // Numbered per service; the base tab is implicitly (1). Counting across the whole list would label one extra `app` and one extra `db` as "app (2)" and "db (3)".
           const nthByService = new Map<string | undefined, number>();
           for (const t of kept) {
             nthByService.set(t.service, (nthByService.get(t.service) ?? 1) + 1);
@@ -477,8 +440,7 @@ function TutorialPage() {
           return [...kept, ...restored];
         });
 
-        // Drop status for pruned tabs so a departed terminal's last state doesn't
-        // keep dragging the connection banner down.
+        // Drop status for pruned tabs so a departed terminal's last state doesn't keep dragging the connection banner down.
         setConnByService((prev) => {
           const next = Object.fromEntries(
             Object.entries(prev).filter(([id]) => !stale(id)),
@@ -493,9 +455,7 @@ function TutorialPage() {
       });
   }, [readySessionId]);
 
-  // Sync on mount, then whenever the server says this session's terminal set
-  // changed. Without the stream a shell opened or closed in another browser tab
-  // wouldn't surface here until a reload.
+  // Without the stream, a shell opened or closed in another browser tab would not show here until a reload.
   useEffect(() => {
     if (!readySessionId) return;
     syncTerminals();
@@ -508,15 +468,12 @@ function TutorialPage() {
     return () => es.close();
   }, [readySessionId, syncTerminals]);
 
-  // Live terminal connection state, keyed by tab id so each terminal (including
-  // multiple shells into the same service) tracks independently. Drives the
-  // status label above the terminal.
+  // Keyed by tab id so several shells into one service track independently.
   const [connByService, setConnByService] = useState<
     Record<string, TerminalConnState>
   >({});
 
-  // Base tabs come straight from the launched services (one shell each); when a
-  // tutorial exposes no named service we still show a single primary terminal.
+  // With no named service, a single primary terminal is still shown.
   const baseTabs: TermTab[] =
     launch.status === "ready"
       ? launch.services && launch.services.length > 0
@@ -538,8 +495,6 @@ function TutorialPage() {
   baseTabIdsRef.current = baseTabs.map((t) => t.id);
   const allTabs: TermTab[] = [...baseTabs, ...extraTerms];
 
-  // Services a new terminal can open into. Falls back to the primary when the
-  // tutorial has no explicitly named services.
   const addableServices: string[] =
     launch.status === "ready"
       ? launch.services && launch.services.length > 0
@@ -549,10 +504,7 @@ function TutorialPage() {
           : []
       : [];
 
-  // The selected tab, derived every render so the controlled <Tabs> always has a
-  // defined value from the first paint (an undefined value makes Base UI treat
-  // the tabs as uncontrolled and select nothing). Prefer an explicit user
-  // selection, else the service in the URL (a deep link), else the first tab.
+  // Derived every render so <Tabs> always has a defined value: undefined makes Base UI treat it as uncontrolled and select nothing.
   const selectedTab =
     activeTab && allTabs.some((t) => t.id === activeTab)
       ? activeTab
@@ -569,7 +521,6 @@ function TutorialPage() {
 
   const addTerminal = (service: string) => {
     const id = crypto.randomUUID();
-    // Number the new shell after the base tab plus any existing extras for it.
     const nth = extraTerms.filter((t) => t.service === service).length + 2;
     setExtraTerms((prev) => [
       ...prev,
@@ -579,8 +530,7 @@ function TutorialPage() {
     setFocusTermId(id);
   };
 
-  // Drop an extra tab from the UI. Says nothing about the server-side shell —
-  // callers decide whether it also needs tearing down.
+  // UI only; callers decide whether the server-side shell is also torn down.
   const forgetTerminal = (id: string) => {
     setExtraTerms((prev) => prev.filter((t) => t.id !== id));
     setConnByService((prev) => {
@@ -593,8 +543,7 @@ function TutorialPage() {
 
   const closeTerminal = (id: string) => {
     forgetTerminal(id);
-    // Closing a tab is deliberate, so tear the shell down server-side. Merely
-    // unmounting (navigating away) leaves it running to reattach to later.
+    // Closing a tab is deliberate, so tear the shell down server-side. Merely unmounting (navigating away) leaves it running to reattach to later.
     if (readySessionId) {
       apiFetch(
         `/sessions/${readySessionId}/terminals/${encodeURIComponent(id)}/close`,
@@ -607,29 +556,21 @@ function TutorialPage() {
 
   const handleStatus = (key: string) => (state: TerminalConnState) => {
     setConnByService((prev) => ({ ...prev, [key]: state }));
-    // The shell exited, or the terminal was closed somewhere else — another
-    // browser tab on the same session, or a teardown. Extra tabs are disposable,
-    // so retire the tab instead of leaving a dead terminal sitting in the bar;
-    // without this it lingers until the page is reloaded. Base tabs stay put so
-    // the connection banner can still report the state.
+    // An ended extra tab is removed; base tabs stay so the connection banner can still report the state.
     if (state === "ended" && extraTerms.some((t) => t.id === key)) {
       forgetTerminal(key);
     }
   };
 
   const conns = Object.values(connByService);
-  // Reconnecting outranks open: with several terminals up, a dropped one is the
-  // thing worth surfacing. "closed" stays last so one exited shell doesn't
-  // report the whole session as down.
+  // Reconnecting outranks open: with several terminals up, a dropped one is the thing worth surfacing. "closed" stays last so one exited shell doesn't report the whole session as down.
   const connState: TerminalConnState | undefined = conns.includes("reconnecting")
     ? "reconnecting"
     : conns.includes("open")
       ? "open"
       : conns.includes("connecting")
         ? "connecting"
-        : // Ranked under the live states on purpose: with one shell working and
-          // another on a crashed service, the working one is what this label
-          // describes, and the health indicator beside it names the casualty.
+        : // Ranked under the live states on purpose: with one shell working and another on a crashed service, this label describes the working one.
           conns.includes("dead")
           ? "dead"
           : conns.length > 0
@@ -676,9 +617,7 @@ function TutorialPage() {
   const stopSession = () => {
     if (launch.status !== "ready") return;
     const id = launch.sessionId;
-    // Optimistically clear the session and leave the page right away; the
-    // container teardown runs in the background. The sidebar's session list
-    // reflects the real state on its next refresh (navigation + SSE).
+    // Leave the page at once; teardown runs in the background and the sidebar catches up.
     setActiveSession(null);
     navigate({ to: "/tutorials" });
     apiFetch(`/sessions/${id}/delete`, { method: "POST" }).catch(() => {
@@ -747,11 +686,7 @@ function TutorialPage() {
                 <span className={`text-xs ${connTone}`}>
                   {launch.status === "ready" ? connLabel : ""}
                 </span>
-                {/* The terminal's socket and the session's containers are not
-                    the same thing: a service with demoer.exec "false" has no
-                    terminal to report, and a crashed container leaves the
-                    connection label describing whichever service still has a
-                    shell. */}
+                {/* A service with demoer.exec "false" has no terminal, and a crashed container leaves the connection label describing another service, so health is shown separately. */}
                 {launch.status === "ready" && (
                   <>
                     <span className="text-xs text-muted-foreground">·</span>
@@ -908,9 +843,7 @@ function TutorialPage() {
                   </div>
                 )}
                 {launch.status === "ready" && allTabs.length > 0 && (
-                  // Always render through Tabs — the tab bar shows even for a lone
-                  // terminal, so the layout is consistent and adding a second shell
-                  // doesn't suddenly reveal a bar (and never remounts the first).
+                  // Always through Tabs, even for one terminal, so adding a second shell never remounts the first.
                   <Tabs
                     value={selectedTab}
                     onValueChange={(value) => selectTab(value as string)}

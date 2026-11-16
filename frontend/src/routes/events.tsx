@@ -61,8 +61,6 @@ export const Route = createFileRoute("/events")({
 
 const REFRESH_MS = 5000;
 
-// Display metadata per event type: a human label, a badge tone, and an icon.
-// `variant` maps to the Badge variants; colour classes tint the muted ones.
 const EVENT_META: Record<
   ActivityEventType,
   { label: string; icon: React.ReactNode; className: string }
@@ -107,8 +105,6 @@ const EVENT_META: Record<
     icon: <Trash2Icon className="size-3" />,
     className: "text-destructive",
   },
-  // Authoring. These describe edits to a tutorial's definition rather than a
-  // learner running one, so they use a distinct violet tone.
   "tutorial.create": {
     label: "Tutorial created",
     icon: <FilePlusIcon className="size-3" />,
