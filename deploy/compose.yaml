@@ -25,6 +25,7 @@ services:
       FRONTEND_URL: https://${DOMAIN:?set DOMAIN in .env}
       BETTER_AUTH_URL: https://${DOMAIN}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       # Traefik is exactly one proxy hop.
       TRUSTED_PROXY_HOPS: 1
       PROXY_HOST_ENABLED: ${PROXY_HOST_ENABLED:-false}

@@ -21,7 +21,10 @@ const USE_SECURE_COOKIES = PUBLIC_URL.startsWith("https://");
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
-  emailAndPassword: { enabled: true },
+  // No sendResetPassword: demoer sends no email, so the public "forgot
+  // password" request stays off. Links come from admin-bootstrap.ts instead and
+  // finish through the stock /reset-password endpoint.
+  emailAndPassword: { enabled: true, revokeSessionsOnPasswordReset: true },
   session: {
     // 24 hours (seconds). Class expiry is enforced separately (see classes.ts sweeper).
     expiresIn: 60 * 60 * 24,
@@ -43,22 +46,17 @@ export const auth = betterAuth({
       create: {
         before: async (userData) => {
           const isAnon = userData.isAnonymous === true;
-          const existing = await db
-            .select({ id: schema.user.id })
-            .from(schema.user)
-            .limit(1);
-          const isFirst = existing.length === 0;
-          const approved = isFirst || isAnon;
-          // First account is the admin. Anonymous accounts are "student"
-          // (class-scoped) and auto-enabled. Every other registration is a
-          // "user" (full tutorial access) banned until an admin approves it.
+          // Anonymous accounts are "student" (class-scoped) and auto-enabled.
+          // Every other registration is a "user" (full tutorial access) banned
+          // until an admin approves it. Registering never grants admin: that
+          // account comes from admin-bootstrap.ts.
           return {
             data: {
               ...userData,
-              role: isFirst ? "admin" : isAnon ? "student" : "user",
+              role: isAnon ? "student" : "user",
               isAnonymous: isAnon, // explicit false for registered → clean admin filtering
-              banned: !approved,
-              banReason: approved ? null : "Pending administrator approval",
+              banned: !isAnon,
+              banReason: isAnon ? null : "Pending administrator approval",
             },
           };
         },

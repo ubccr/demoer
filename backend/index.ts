@@ -110,6 +110,7 @@ import {
 import type { LaunchEvent } from "./launch-progress.js";
 import { sessionLog, wsLog, logger } from "./debug.js";
 import { STATUS_CODES } from "node:http";
+import { bootstrapAdmin, runCreateAdmin, runResetLink } from "./admin-bootstrap.js";
 import {
     hostProxyMiddleware,
     handleHostProxyUpgrade,
@@ -1720,6 +1721,17 @@ async function main(): Promise<void> {
         return;
     }
 
+    // `demoer create-admin <email>` / `demoer reset-link <email>`: print a
+    // one-time set-password link and exit.
+    if (process.argv[2] === "create-admin") {
+        process.exitCode = await runCreateAdmin(process.argv.slice(3));
+        return;
+    }
+    if (process.argv[2] === "reset-link") {
+        process.exitCode = await runResetLink(process.argv.slice(3));
+        return;
+    }
+
     // Opt-in import for deployments with no interactive step (the Docker image).
     // Never overwrites: an operator's in-app edits outrank whatever is on disk.
     if (process.env.DEMOER_AUTO_IMPORT_CONTENT === "true") {
@@ -1742,6 +1754,12 @@ async function main(): Promise<void> {
     );
 
     startServer();
+
+    // After the listener is up, so the link it prints is the last thing in the
+    // startup log and already works.
+    await bootstrapAdmin().catch((err) =>
+        logger.error({ err }, "admin bootstrap failed"),
+    );
 }
 
 main().catch((err) => {

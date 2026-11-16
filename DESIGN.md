@@ -446,8 +446,11 @@ is empty after a restart. An admin sees the log on the events page.
 
 ## Users, roles, and classes
 
-The first account to register becomes the admin. Every later account is a normal
-user by default.
+The server creates the admin account. On start, if no admin can sign in, it
+creates the account `admin@demoer.local` (or `ADMIN_EMAIL`, if set) and logs a one-time link to
+`/set-password`. The link carries a better-auth reset-password token. The commands
+`demoer create-admin` and `demoer reset-link` issue the same kind of link. An
+account that registers is a normal user, and an admin must approve it.
 
 An admin or a teacher creates a class. A student joins a class with an invite code.
 The student receives a temporary display name for the class. The name is valid for

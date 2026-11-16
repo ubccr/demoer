@@ -113,8 +113,19 @@ docker compose up -d
 docker compose logs -f demoer
 ```
 
-Open `https://<DOMAIN>`. The **first account you register becomes the admin**, so
-register it straight away.
+On its first start demoer creates the admin account, `admin@demoer.local`, and
+prints a one-time link in the log. Open the link, choose a password, then sign in
+with that address:
+
+```
+the admin account admin@demoer.local has no password yet — set one at https://<DOMAIN>/set-password#token=…
+```
+
+The link works once and lasts 24 hours. Until a password is set, every restart
+prints a new one. Nobody becomes an admin by registering: accounts created on the
+sign-in page are regular users and wait for an admin to approve them. To use a
+different address for the admin, set `ADMIN_EMAIL` in `.env` before the first
+start.
 
 How the pieces fit:
 
@@ -174,7 +185,13 @@ sudo tar czf demoer-content-$(date +%F).tar.gz -C /var/lib/demoer content
 ```sh
 docker compose exec demoer demoer import-content   # copy on-disk tutorials into the database
 docker compose exec demoer demoer migrate          # apply migrations by hand
+docker compose exec demoer demoer create-admin <email>   # add an admin, or promote an account
+docker compose exec demoer demoer reset-link <email>     # one-time link to set a new password
 ```
+
+Demoer sends no email, so `reset-link` is how a forgotten password is recovered:
+run it and pass the link on. Setting a new password signs the account out
+everywhere.
 
 ### Many sessions at once
 
@@ -243,8 +260,9 @@ openssl rand -base64 32
 cd backend && pnpm db:migrate    # create/upgrade the SQLite schema
 ```
 
-The **first account you register becomes the admin**; everyone else defaults to a
-regular user. Admins/teachers create classes; students join with an invite code and
+The backend creates the admin account, `admin@demoer.local`, on its first start
+and logs a one-time link for setting its password. Accounts registered on the sign-in
+page are regular users that an admin approves. Admins/teachers create classes; students join with an invite code and
 receive a temporary, class-scoped username for the duration of the class.
 
 ### Run in development

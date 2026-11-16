@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as StatusRouteImport } from './routes/status'
+import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as AdminRouteImport } from './routes/admin'
@@ -24,6 +25,11 @@ import { Route as AuthoringSlugRouteImport } from './routes/authoring/$slug'
 const StatusRoute = StatusRouteImport.update({
   id: '/status',
   path: '/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetPasswordRoute = SetPasswordRouteImport.update({
+  id: '/set-password',
+  path: '/set-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/status': typeof StatusRoute
   '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/status': typeof StatusRoute
   '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -109,6 +117,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/events': typeof EventsRoute
   '/login': typeof LoginRoute
+  '/set-password': typeof SetPasswordRoute
   '/status': typeof StatusRoute
   '/authoring/$slug': typeof AuthoringSlugRoute
   '/classes/$id': typeof ClassesIdRoute
@@ -124,6 +133,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/events'
     | '/login'
+    | '/set-password'
     | '/status'
     | '/authoring/$slug'
     | '/classes/$id'
@@ -137,6 +147,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/events'
     | '/login'
+    | '/set-password'
     | '/status'
     | '/authoring/$slug'
     | '/classes/$id'
@@ -150,6 +161,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/events'
     | '/login'
+    | '/set-password'
     | '/status'
     | '/authoring/$slug'
     | '/classes/$id'
@@ -164,6 +176,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   EventsRoute: typeof EventsRoute
   LoginRoute: typeof LoginRoute
+  SetPasswordRoute: typeof SetPasswordRoute
   StatusRoute: typeof StatusRoute
   AuthoringSlugRoute: typeof AuthoringSlugRoute
   ClassesIdRoute: typeof ClassesIdRoute
@@ -180,6 +193,13 @@ declare module '@tanstack/react-router' {
       path: '/status'
       fullPath: '/status'
       preLoaderRoute: typeof StatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set-password': {
+      id: '/set-password'
+      path: '/set-password'
+      fullPath: '/set-password'
+      preLoaderRoute: typeof SetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -260,6 +280,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   EventsRoute: EventsRoute,
   LoginRoute: LoginRoute,
+  SetPasswordRoute: SetPasswordRoute,
   StatusRoute: StatusRoute,
   AuthoringSlugRoute: AuthoringSlugRoute,
   ClassesIdRoute: ClassesIdRoute,
