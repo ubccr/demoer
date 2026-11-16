@@ -9,6 +9,4 @@ content
 .fallow
 dist/
 frontend/dist/
-sea-build/
-build/
-.cache/
+deploy/.env

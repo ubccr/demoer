@@ -312,8 +312,8 @@ Two environment variables control the proxy:
 | `PROXY_HOST_DOMAIN` | The base domain for the subdomains. |
 
 A production host needs wildcard DNS for `*.<domain>`. It also needs a wildcard TLS
-certificate that points at the backend. The file `nginx.conf.template` shows a
-reference setup.
+certificate that points at the backend. The files in `deploy/` show a reference
+setup with Traefik.
 
 ## Data model
 

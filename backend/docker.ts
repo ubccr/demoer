@@ -92,6 +92,20 @@ export async function resizeExec(
   await exec.resize({ h: rows, w: cols });
 }
 
+// A demoer session runs as the compose project `demoer-<session uuid>`. Match
+// that shape exactly: a bare `demoer-` prefix also matches unrelated projects
+// such as a deployment of demoer itself from a directory named `demoer-prod`,
+// and the startup reaper removes every matching project it has no record of —
+// containers, networks and volumes.
+const SESSION_PROJECT_RE =
+  /^demoer-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+// The session id of a compose project name, or null when the project is not a
+// demoer session.
+export function sessionIdFromProject(project: string | undefined | null): string | null {
+  return project ? (SESSION_PROJECT_RE.exec(project)?.[1] ?? null) : null;
+}
+
 // Identify a container by the compose labels demoer sets. Returns null for
 // containers that aren't part of a demoer session, so callers can reject
 // exec/log requests for arbitrary host containers.
@@ -101,7 +115,7 @@ export async function getDemoerContainerInfo(
   try {
     const info = await docker.getContainer(containerId).inspect();
     const project = info.Config?.Labels?.["com.docker.compose.project"];
-    if (!project || !project.startsWith("demoer-")) return null;
+    if (!project || !sessionIdFromProject(project)) return null;
     return {
       project,
       service: info.Config?.Labels?.["com.docker.compose.service"] ?? "",
@@ -304,8 +318,8 @@ export async function listDemoerSessionIds(): Promise<Set<string>> {
   });
   const ids = new Set<string>();
   for (const container of containers) {
-    const project = container.Labels?.["com.docker.compose.project"];
-    if (project?.startsWith("demoer-")) ids.add(project.slice("demoer-".length));
+    const id = sessionIdFromProject(container.Labels?.["com.docker.compose.project"]);
+    if (id) ids.add(id);
   }
   return ids;
 }

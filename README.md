@@ -77,128 +77,158 @@ cannot be published while any error or warning is left.
 
 ## Installation
 
-Demoer ships as a self-contained binary — a Node.js [Single Executable
-Application](https://nodejs.org/api/single-executable-applications.html) with the
-runtime, backend, frontend, and database driver all embedded. There is **no
-Node.js or npm to install** on the target host. Packages are published for Debian
-(`.deb`), RHEL (`.rpm`), and as a Docker image.
+Demoer ships as a container image, `ghcr.io/ubccr/demoer`, for `linux/amd64` and
+`linux/arm64`. The [`deploy/`](deploy) directory holds a ready-to-use Compose
+setup with [Traefik](https://traefik.io) in front for TLS.
 
-> **Prerequisite:** Demoer launches tutorial environments as Docker containers, so
-> the host must have a running [Docker](https://docs.docker.com/engine/install/)
-> daemon. Downloads for `linux/amd64` and `linux/arm64` are on the
-> [Releases](https://github.com/ubccr/demoer/releases) page.
+**You need:**
 
-### Debian / Ubuntu (`.deb`)
+- a Linux host with [Docker Engine](https://docs.docker.com/engine/install/) and
+  the Compose plugin;
+- a DNS name that points at the host, with ports 80 and 443 reachable (Traefik
+  gets the certificate from Let's Encrypt on its own).
 
-```sh
-sudo apt install ./demoer_<version>_linux_amd64.deb
-```
+> [!WARNING]
+> Demoer launches tutorials on the host's Docker daemon through the mounted
+> Docker socket. Access to that socket is root on the host. Run demoer on a
+> machine that is dedicated to it.
 
-### RHEL / Fedora / Rocky (`.rpm`)
-
-```sh
-sudo dnf install ./demoer_<version>_linux_amd64.rpm
-```
-
-Both packages:
-
-- install the binary to `/usr/bin/demoer` and a `systemd` unit `demoer.service`;
-- create a system user `demoer` and add it to the `docker` group (so it can reach
-  the Docker socket);
-- create `/var/lib/demoer` for the SQLite database and tutorial content;
-- write config to `/etc/demoer/demoer.env` and **generate a random
-  `BETTER_AUTH_SECRET`** on first install;
-- enable (but do not start) the service.
-
-**Configure**, then **add tutorial content**, then **start**:
+### Set up
 
 ```sh
-# 1. Review config — set the public URL to how users actually reach this host.
-sudo vim /etc/demoer/demoer.env      # FRONTEND_URL / BETTER_AUTH_URL, port, etc.
+# 1. Get the deployment files.
+git clone https://github.com/ubccr/demoer.git
+cd demoer/deploy
 
-# 2. Add tutorials (each is a directory with a config.yml — see "Writing a tutorial").
-sudo cp -r my-tutorials/* /var/lib/demoer/content/
-sudo chown -R demoer:demoer /var/lib/demoer/content
+# 2. Configure. Set DEMOER_VERSION, DOMAIN, ACME_EMAIL and BETTER_AUTH_SECRET.
+cp .env.example .env
+vim .env
 
-# 3. Start it.
-sudo systemctl start demoer
-sudo systemctl status demoer
-journalctl -u demoer -f                 # follow logs
+# 3. Create the tutorial directory. It must be this exact path — see below.
+sudo mkdir -p /var/lib/demoer/content
+sudo cp -r my-tutorials/* /var/lib/demoer/content/     # optional
+
+# 4. Start.
+docker compose up -d
+docker compose logs -f demoer
 ```
 
-Pending database migrations run automatically on every start (via
-`ExecStartPre=/usr/bin/demoer migrate`), so upgrades are just:
+Open `https://<DOMAIN>`. The **first account you register becomes the admin**, so
+register it straight away.
+
+How the pieces fit:
+
+- Both containers use host networking. Demoer listens on `127.0.0.1:3001` only;
+  Traefik listens on 80 and 443 and is the one way in.
+- Tutorial content is mounted at `/var/lib/demoer/content` **on both sides**.
+  The path must be the same on the host and in the container, because a
+  tutorial's relative bind mounts are resolved inside the container but opened
+  by the Docker daemon on the host. To keep content elsewhere, change both sides
+  of the mount and set `CONTENT_DIR` to match.
+- The database lives in the `demoer-data` volume.
+- Traefik's routes are in `deploy/traefik-dynamic.yml`. Traefik is not given the
+  Docker socket and does not read container labels.
+
+### Tutorial ports in the browser (wildcard subdomains)
+
+A tutorial can show a web service at `<service>-<port>-<id>.<DOMAIN>`. This needs
+a wildcard certificate, which Let's Encrypt only issues through a DNS challenge:
+
+1. Point wildcard DNS (`*.<DOMAIN>`) at the host.
+2. In `deploy/compose.yaml`, swap the `tlschallenge` line for the `dnschallenge`
+   line, name your [DNS provider](https://doc.traefik.io/traefik/https/acme/#providers),
+   and pass its credentials to the `traefik` service.
+3. In `deploy/traefik-dynamic.yml`, uncomment the `demoer-proxy` router.
+4. Set `PROXY_HOST_ENABLED=true` in `.env`, then `docker compose up -d`.
+
+### Upgrade
 
 ```sh
-sudo apt install ./demoer_<newer>_linux_amd64.deb   # or dnf; config is preserved
-sudo systemctl restart demoer
+cd demoer/deploy
+vim .env                       # raise DEMOER_VERSION
+docker compose pull
+docker compose up -d
 ```
 
-The **first account you register becomes the admin.**
+Pending database migrations run when the container starts. Running tutorials
+keep running across the upgrade — they are separate containers — and are picked
+up again when demoer comes back. Open terminals are disconnected.
 
-### Docker
+Migrations are not reversible. [Back up](#back-up) first if you may need to go
+back to the older version.
 
-The image bundles the binary, frontend, and migrations. Because demoer drives the
-Docker daemon to launch tutorial containers, mount the host's Docker socket
-(Docker-out-of-Docker) and persist `/var/lib/demoer`:
+### Back up
+
+Everything demoer owns is the database volume and the content directory:
 
 ```sh
-docker run -d --name demoer \
-  -p 3001:3001 \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v demoer-data:/var/lib/demoer \
-  -v /path/to/tutorials:/var/lib/demoer/content \
-  -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
-  -e FRONTEND_URL=http://localhost:3001 \
-  -e BETTER_AUTH_URL=http://localhost:3001 \
-  ghcr.io/ubccr/demoer:latest
+docker compose stop demoer
+docker run --rm -v demoer_demoer-data:/data -v "$PWD":/backup debian:bookworm-slim \
+  tar czf /backup/demoer-data-$(date +%F).tar.gz -C /data .
+docker compose start demoer
+sudo tar czf demoer-content-$(date +%F).tar.gz -C /var/lib/demoer content
 ```
 
-The entrypoint applies migrations before starting the server. Configuration is via
-the same environment variables documented in
-[`packaging/demoer.env.example`](packaging/demoer.env.example).
-
-### Uninstall
+### Admin commands
 
 ```sh
-sudo apt remove demoer      # or: sudo dnf remove demoer
+docker compose exec demoer demoer import-content   # copy on-disk tutorials into the database
+docker compose exec demoer demoer migrate          # apply migrations by hand
 ```
 
-The `demoer` user and `/var/lib/demoer` (database + content) are **left in place**
-so an accidental removal doesn't destroy data; remove them manually to fully purge.
+### Many sessions at once
 
-### Building the packages (maintainers)
+Each running tutorial gets its own Docker network, and Docker's default address
+pools allow about 30 of them. For a class, give the daemon more room in
+`/etc/docker/daemon.json` and restart Docker:
 
-Releases are produced with [GoReleaser](https://goreleaser.com). The backend is
-bundled and injected into per-arch SEAs by `scripts/build-sea.sh` (run
-automatically from the GoReleaser `before` hook), then packaged into the
-deb/rpm/image for `linux/amd64` and `linux/arm64`.
+```json
+{
+  "default-address-pools": [{ "base": "10.200.0.0/16", "size": 24 }]
+}
+```
+
+### Moving from a `.deb` / `.rpm` install
+
+Earlier releases shipped as packages with a systemd service. To move:
 
 ```sh
-goreleaser release --clean            # tagged release (needs a git tag)
-goreleaser release --snapshot --clean # local dry run, no publish
+sudo systemctl disable --now demoer
+cd demoer/deploy && docker compose up --no-start       # creates the volume
+docker run --rm -v demoer_demoer-data:/data -v /var/lib/demoer:/old debian:bookworm-slim \
+  sh -c 'cp /old/demoer.db* /data/'
+docker compose up -d
 ```
 
-**Cross-compilation:** a Linux SEA is a `node` binary with a data blob injected by
-`postject` (pure ELF manipulation — no execution), and the blob's only
-arch-specific part is the embedded better-sqlite3 addon. `build-sea.sh` fetches
-each target arch's `node` (matching version) and addon (matching ABI), so the deb
-and rpm build for both arches on any Linux host. The Docker image's `RUN` steps do
-execute in the target userland, so building the **non-native container image**
-needs QEMU/binfmt (`docker run --privileged --rm tonistiigi/binfmt --install all`,
-or `docker/setup-qemu-action` in CI); the deb/rpm/binary artifacts do not.
+Tutorial content already sits at `/var/lib/demoer/content` and is used as is.
+Carry your settings over from `/etc/demoer/demoer.env` to `deploy/.env`
+(keep the same `BETTER_AUTH_SECRET`), then remove the package.
+
+### Building the image (maintainers)
+
+```sh
+docker build -t demoer .
+```
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the image
+for both architectures and publishes it to `ghcr.io`.
 
 ## Development Setup
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org) >= 20
+- [pnpm](https://pnpm.io/installation) 12. pnpm downloads the Node.js release
+  each package pins in its `package.json`, so you do not install Node.js
+  yourself.
 - [Docker](https://docs.docker.com/get-docker/) (Desktop or Engine)
 
 ### Install dependencies
 
+The backend and the frontend are separate packages:
+
 ```sh
-npm install
+pnpm --dir backend install
+pnpm --dir frontend install
 ```
 
 ### Set up the database & auth
@@ -209,7 +239,7 @@ backend and frontend lives in a single `.env` at the repo root. From the root:
 ```sh
 cp .env.example .env
 # set BETTER_AUTH_SECRET in .env:
-node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+openssl rand -base64 32
 cd backend && pnpm db:migrate    # create/upgrade the SQLite schema
 ```
 
@@ -219,11 +249,14 @@ receive a temporary, class-scoped username for the duration of the class.
 
 ### Run in development
 
+In two terminals:
+
 ```sh
-npm run dev
+pnpm --dir backend dev      # the API, on BACKEND_PORT from .env
+pnpm --dir frontend dev     # the Vite dev server, on VITE_PORT from .env
 ```
 
-This starts the Vite dev server on `http://localhost:3000` (proxying API requests to the backend) and the Node.js backend on `http://localhost:3001`.
+The Vite dev server proxies API requests to the backend at `VITE_BACKEND_HOST`.
 
 ### Running from source (production mode)
 
@@ -235,11 +268,13 @@ without it the backend logs `Frontend dist not found` and serves API/WS only.
 
 ```sh
 pnpm --dir frontend build          # produces frontend/dist, which the backend serves
+pnpm --dir backend build           # bundles the backend into backend/dist/index.js
+cd backend && pnpm exec node --env-file=../.env dist/index.js
 ```
 
-Then start the backend as usual (it resolves `frontend/dist` relative to itself, or
-set `FRONTEND_DIST=/path/to/dist` to point elsewhere). The packaged builds do this
-automatically — `scripts/build-sea.sh` builds the frontend before packaging.
+The backend resolves `frontend/dist` relative to itself; set
+`FRONTEND_DIST=/path/to/dist` to point elsewhere. The image build
+(`docker build -t demoer .`) does all of this for you.
 
 ### Adding shadcn components
 

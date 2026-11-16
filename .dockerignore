@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+.git
+.github
+.env
+*.db*
+.claude
+.fallow
+.cache
+cli
+content
+sea-build
+build
+SECURITY-AUDIT.md

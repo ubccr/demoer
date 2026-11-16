@@ -5,7 +5,8 @@
   "main": "index.ts",
   "scripts": {
     "dev": "LOG_LEVEL=debug tsx watch --env-file=../.env index.ts",
-    "start": "tsx",
+    "build": "esbuild index.ts --bundle --platform=node --format=esm --target=node26 --packages=external --outfile=dist/index.js",
+    "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=../.env db/migrate.ts",
     "db:push": "drizzle-kit push",
@@ -26,19 +27,26 @@
     "hono": "^4.12.32",
     "js-yaml": "^4.3.0",
     "pino": "^10.3.1",
+    "pino-pretty": "^13.1.3",
     "undici": "^7.29.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/dockerode": "^4.0.1",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.6",
     "@types/ws": "^8.5.0",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.1",
-    "pino-pretty": "^13.1.3",
-    "postject": "1.0.0-alpha.6",
     "tsx": "^4.19.0",
     "typescript": "^5.7.2"
+  },
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
   }
 }

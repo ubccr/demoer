@@ -1,6 +1,6 @@
 import os from "node:os"
 import { inArray, eq } from "drizzle-orm"
-import { docker } from "./docker.js"
+import { docker, sessionIdFromProject } from "./docker.js"
 import { db, schema } from "./db/index.js"
 import { getSessionSlug, isSessionActive, getSessionOwner } from "./sessions.js"
 import { dockerLog as log } from "./debug.js"
@@ -168,7 +168,7 @@ export async function getStatus(): Promise<StatusResponse> {
 
   // Keep only demoer-managed compose projects.
   const demoer = containers.filter((c) =>
-    c.Labels?.[PROJECT_LABEL]?.startsWith("demoer-"),
+    sessionIdFromProject(c.Labels?.[PROJECT_LABEL]) !== null,
   )
 
   // Fetch live resource stats for running containers in parallel.
@@ -206,7 +206,7 @@ export async function getStatus(): Promise<StatusResponse> {
 
   const sessions: SessionStatus[] = []
   for (const [project, list] of byProject) {
-    const sessionId = project.replace(/^demoer-/, "")
+    const sessionId = sessionIdFromProject(project) ?? project
     const running = list.some((c) => c.state === "running")
     const paused = list.some((c) => c.state === "paused")
     const suspended = !running && paused

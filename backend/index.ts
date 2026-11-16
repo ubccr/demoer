@@ -118,10 +118,7 @@ import {
 } from "./proxy.js";
 
 // Boot-time reconciliation (session rehydrate + tutorial-history cleanup) and
-// server startup live in main() at the bottom of this file. They used to run as
-// top-level awaits here, but the packaged single executable bundles this module
-// as CommonJS, where top-level await is illegal — so the boot sequence is an
-// async main() instead.
+// server startup live in main() at the bottom of this file.
 
 const CLASS_SWEEP_INTERVAL_MS = 30_000;
 const IDLE_SWEEP_INTERVAL_MS = 60_000;
@@ -141,6 +138,11 @@ async function sweepExpiredClasses(): Promise<void> {
 }
 
 const port = Number(process.env.BACKEND_PORT) || 3001;
+// Address to listen on. Unset means every interface, which is what a bare
+// development run wants. Behind a reverse proxy on the same host, set it to
+// 127.0.0.1 so that nothing else — tutorial containers included — reaches the
+// backend directly.
+const hostname = process.env.BACKEND_HOST?.trim() || undefined;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
 const WS_OPEN = 1;
@@ -451,15 +453,15 @@ app.get("/api/me", async (c) => {
 
 // --- Class routes ---
 
-// Reverse proxies between the internet and this server. The shipped nginx
-// config is exactly one hop; set to 0 when the server is reached directly.
+// Reverse proxies between the internet and this server. The Traefik setup in
+// deploy/ is exactly one hop; set to 0 when the server is reached directly.
 const TRUSTED_PROXY_HOPS = Math.max(
     0,
     Math.trunc(Number(process.env.TRUSTED_PROXY_HOPS ?? 1)) || 0,
 );
 
 // Proxies reached over a public address. Loopback and private addresses are
-// trusted with no configuration — the shipped nginx sits on this host — so this
+// trusted with no configuration — the shipped Traefik setup runs on this host — so this
 // is only for a proxy on a separate, publicly addressed machine.
 const TRUSTED_PROXY_ADDRS = new Set(
     (process.env.TRUSTED_PROXY_ADDRS ?? "")
@@ -490,7 +492,7 @@ let lastForwardedWarnAt = 0;
 // Client identity for rate limiting.
 //
 // X-Forwarded-For is append-only and attacker-controlled on the LEFT: a client
-// can send its own header and nginx ($proxy_add_x_forwarded_for) appends the peer
+// can send its own header and a reverse proxy appends the peer
 // it actually saw. So the trustworthy entry is counted from the right, one
 // position per proxy we sit behind. Reading the leftmost entry — as this used to
 // — let anyone reset their own rate-limit bucket by rotating the header, which
@@ -1500,9 +1502,15 @@ function handleResizeMessage(execId: string, data: string): boolean {
 // take precedence; anything else falls through to a static asset, with an
 // index.html fallback so client-side (TanStack) routes resolve on hard reload.
 // Resolve relative to this module so it works regardless of the launch cwd.
+// This module is either backend/index.ts (run from source) or the bundle at
+// backend/dist/index.js, so the repo's frontend/dist is one or two levels up.
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const FRONTEND_DIST = process.env.FRONTEND_DIST
     ? resolve(process.env.FRONTEND_DIST)
-    : resolve(dirname(fileURLToPath(import.meta.url)), "../frontend/dist");
+    : ([
+          resolve(MODULE_DIR, "../frontend/dist"),
+          resolve(MODULE_DIR, "../../frontend/dist"),
+      ].find((dir) => existsSync(dir)) ?? resolve(MODULE_DIR, "../frontend/dist"));
 
 if (existsSync(FRONTEND_DIST)) {
     logger.info({ dir: FRONTEND_DIST }, "Serving frontend production build");
@@ -1532,8 +1540,8 @@ if (existsSync(FRONTEND_DIST)) {
 // Bind the port and wire up the background sweeps, WS heartbeat, upgrade handler
 // and graceful shutdown. Invoked from main() once boot reconciliation is done.
 function startServer() {
-    const server = serve({ fetch: app.fetch, port }, (info) => {
-        logger.info({ port: info.port }, "Backend running");
+    const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
+        logger.info({ port: info.port, address: info.address }, "Backend running");
     });
 
     // Background sweep: auto-end expired classes (also runs once on boot).
@@ -1655,8 +1663,8 @@ function startServer() {
 }
 
 // Apply pending migrations from MIGRATIONS_DIR (the drizzle migrations folder,
-// shipped alongside the binary in packaged installs). Exposed as `demoer migrate`
-// and run by systemd ExecStartPre / the Docker entrypoint before the server boots.
+// shipped in the image). Exposed as `demoer migrate` and run by the container
+// entrypoint before the server boots.
 function runMigrations(): void {
     const migrationsFolder = process.env.MIGRATIONS_DIR || "./db/migrations";
     migrate(db, { migrationsFolder });
@@ -1698,8 +1706,7 @@ function warnAboutUnimportedContent(): void {
     }
 }
 
-// Boot sequence. Split out of module top-level because the packaged single
-// executable bundles this file as CommonJS, where top-level await is illegal.
+// Boot sequence.
 async function main(): Promise<void> {
     // `demoer migrate`: apply migrations and exit without starting the server.
     if (process.argv[2] === "migrate") {

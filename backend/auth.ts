@@ -10,8 +10,8 @@ import { recordEvent } from "./events.js";
 const PENDING_MESSAGE = "Your account is awaiting administrator approval.";
 
 // Whether session cookies get the Secure flag. This used to test
-// NODE_ENV === "production", but nothing sets NODE_ENV — not the systemd unit,
-// not either env example — so it was false in packaged installs and real
+// NODE_ENV === "production", but nothing sets NODE_ENV — not the image,
+// not either env example — so it was false in real installs and
 // deployments served session cookies without Secure. The deployment URL is the
 // honest signal: if users reach the app over https, its cookie is https-only.
 // Plain-http deployments (the packaged default) are unaffected, since a Secure
