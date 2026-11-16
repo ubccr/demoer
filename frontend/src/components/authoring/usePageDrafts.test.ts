@@ -42,7 +42,7 @@ describe("usePageDrafts", () => {
   })
 
   it("saves every changed page in one run and clears the flags", async () => {
-    const spy = vi.spyOn(api, "apiFetch").mockResolvedValue({ rev: 9 } as never)
+    const spy = vi.spyOn(api, "apiPost").mockResolvedValue({ rev: 9 } as never)
     const view = seeded()
     act(() => {
       view.result.current.edit("p1", { content: "one edited" })
@@ -59,16 +59,15 @@ describe("usePageDrafts", () => {
   })
 
   it("sends the title alongside the content", async () => {
-    const spy = vi.spyOn(api, "apiFetch").mockResolvedValue({ rev: 2 } as never)
+    const spy = vi.spyOn(api, "apiPost").mockResolvedValue({ rev: 2 } as never)
     const view = seeded()
     act(() => view.result.current.edit("p1", { content: "c", title: "t" }))
     await act(async () => await view.result.current.save())
-    const body = JSON.parse(String((spy.mock.calls[0]?.[1] as RequestInit).body))
-    expect(body).toEqual({ rev: 1, content: "c", title: "t" })
+    expect(spy.mock.calls[0]?.[1]).toEqual({ rev: 1, content: "c", title: "t" })
   })
 
   it("saves nothing when nothing changed", async () => {
-    const spy = vi.spyOn(api, "apiFetch")
+    const spy = vi.spyOn(api, "apiPost")
     const view = seeded()
     await act(async () => {
       const r = await view.result.current.save()
@@ -79,7 +78,7 @@ describe("usePageDrafts", () => {
 
   /** A conflict stops the run, and the reported count is the number actually written. */
   it("stops at a conflict and names the page", async () => {
-    vi.spyOn(api, "apiFetch").mockImplementation(async (path: string) => {
+    vi.spyOn(api, "apiPost").mockImplementation(async (path: string) => {
       if (path.endsWith("p1")) return { rev: 2 } as never
       throw conflictError({ content: "theirs", title: "Two", rev: 7 }, 7)
     })
@@ -98,7 +97,7 @@ describe("usePageDrafts", () => {
   })
 
   it("takes their version, discarding the local edit", async () => {
-    vi.spyOn(api, "apiFetch").mockRejectedValue(conflictError({ content: "theirs", rev: 7 }, 7))
+    vi.spyOn(api, "apiPost").mockRejectedValue(conflictError({ content: "theirs", rev: 7 }, 7))
     const view = seeded()
     act(() => view.result.current.edit("p1", { content: "mine" }))
     await act(async () => await view.result.current.save())
@@ -109,7 +108,7 @@ describe("usePageDrafts", () => {
   })
 
   it("keeps mine by rebasing onto their revision", async () => {
-    vi.spyOn(api, "apiFetch").mockRejectedValue(conflictError({ content: "theirs", rev: 7 }, 7))
+    vi.spyOn(api, "apiPost").mockRejectedValue(conflictError({ content: "theirs", rev: 7 }, 7))
     const view = seeded()
     act(() => view.result.current.edit("p1", { content: "mine" }))
     await act(async () => await view.result.current.save())

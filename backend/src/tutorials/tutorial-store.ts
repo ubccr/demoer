@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { createHash } from "node:crypto"
+import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db, schema } from "../db/index.js"
 import { tutorialsLog as log } from "../debug.js"
 import type { TutorialMeta, TutorialWithPages, TutorialPage } from "../types.js"
@@ -55,7 +56,7 @@ function recordRevision(
 export type TutorialRow = typeof tutorial.$inferSelect
 export type TutorialPageRow = typeof tutorialPage.$inferSelect
 
-/** Reads are synchronous: better-sqlite3 is a sync driver, and getSessionInfo on the launch path is sync. */
+/** Reads are synchronous: better-sqlite3 is a sync driver, and getLaunchSpec on the launch path is sync. */
 
 export function toMeta(row: TutorialRow): TutorialMeta {
   return {
@@ -68,18 +69,24 @@ export function toMeta(row: TutorialRow): TutorialMeta {
 }
 
 export function listDbTutorials(includeDrafts: boolean): TutorialRow[] {
-  const q = db.select().from(tutorial)
-  const rows = includeDrafts
-    ? q.all()
-    : q.where(eq(tutorial.status, "published")).all()
-  return rows.sort((a, b) => a.slug.localeCompare(b.slug))
+  return db
+    .select()
+    .from(tutorial)
+    .where(includeDrafts ? undefined : eq(tutorial.status, "published"))
+    .orderBy(asc(tutorial.slug))
+    .all()
+}
+
+/** Drafts included. */
+export function listDbTutorialSlugs(): string[] {
+  return db.select({ slug: tutorial.slug }).from(tutorial).all().map((r) => r.slug)
 }
 
 export function getDbTutorialBySlug(slug: string): TutorialRow | null {
   return db.select().from(tutorial).where(eq(tutorial.slug, slug)).get() ?? null
 }
 
-export function getDbTutorialById(id: string): TutorialRow | null {
+export function getDbTutorial(id: string): TutorialRow | null {
   return db.select().from(tutorial).where(eq(tutorial.id, id)).get() ?? null
 }
 
@@ -93,6 +100,10 @@ export function listDbPages(tutorialId: string): TutorialPageRow[] {
     .all()
 }
 
+export function countDbPages(tutorialId: string): number {
+  return db.select({ n: count() }).from(tutorialPage).where(eq(tutorialPage.tutorialId, tutorialId)).get()?.n ?? 0
+}
+
 export function toTutorialWithPages(row: TutorialRow): TutorialWithPages {
   const pages: TutorialPage[] = listDbPages(row.id).map((p, i) => ({
     // Renumber densely on read so a gap left by a crashed write can never make a page unreachable — `?page=N` indexes this array.
@@ -104,11 +115,6 @@ export function toTutorialWithPages(row: TutorialRow): TutorialWithPages {
   return { ...toMeta(row), pages }
 }
 
-export function getDbTutorialWithPages(slug: string): TutorialWithPages | null {
-  const row = getDbTutorialBySlug(slug)
-  return row ? toTutorialWithPages(row) : null
-}
-
 export interface AssetMeta {
   id: string
   name: string
@@ -118,17 +124,19 @@ export interface AssetMeta {
   createdAt: Date
 }
 
+const assetMetaColumns = {
+  id: tutorialAsset.id,
+  name: tutorialAsset.name,
+  contentType: tutorialAsset.contentType,
+  size: tutorialAsset.size,
+  sha256: tutorialAsset.sha256,
+  createdAt: tutorialAsset.createdAt,
+}
+
 /** Metadata only — never selects the blob, so listing stays cheap. */
 export function listDbAssets(tutorialId: string): AssetMeta[] {
   return db
-    .select({
-      id: tutorialAsset.id,
-      name: tutorialAsset.name,
-      contentType: tutorialAsset.contentType,
-      size: tutorialAsset.size,
-      sha256: tutorialAsset.sha256,
-      createdAt: tutorialAsset.createdAt,
-    })
+    .select(assetMetaColumns)
     .from(tutorialAsset)
     .where(eq(tutorialAsset.tutorialId, tutorialId))
     .orderBy(asc(tutorialAsset.name))
@@ -166,35 +174,13 @@ export interface NewTutorialInput {
   tags?: string[]
   primaryService?: string
   composeText?: string
-  composeMirrorHash?: string | null
   status?: "draft" | "published"
   authorId?: string | null
 }
 
 export function insertTutorial(input: NewTutorialInput): TutorialRow {
-  const id = crypto.randomUUID()
-  const now = new Date()
-  db.insert(tutorial)
-    .values({
-      id,
-      slug: input.slug,
-      title: input.title ?? "",
-      description: input.description ?? "",
-      difficulty: input.difficulty ?? "",
-      tags: input.tags ?? [],
-      primaryService: input.primaryService ?? "",
-      composeText: input.composeText ?? "",
-      composeMirrorHash: input.composeMirrorHash ?? null,
-      composeMirroredAt: input.composeMirrorHash ? now : null,
-      status: input.status ?? "draft",
-      authorId: input.authorId ?? null,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run()
-  const row = getDbTutorialById(id)
-  if (!row) throw new Error(`tutorial ${input.slug} vanished immediately after insert`)
-  log.info({ slug: input.slug, id, status: row.status }, "tutorial row created")
+  const row = db.insert(tutorial).values(input).returning().get()
+  log.info({ slug: row.slug, id: row.id, status: row.status }, "tutorial row created")
   return row
 }
 
@@ -204,14 +190,7 @@ export function insertPage(
   content: string,
   title = "",
 ): TutorialPageRow {
-  const id = crypto.randomUUID()
-  const now = new Date()
-  db.insert(tutorialPage)
-    .values({ id, tutorialId, position, title, content, createdAt: now, updatedAt: now })
-    .run()
-  const row = db.select().from(tutorialPage).where(eq(tutorialPage.id, id)).get()
-  if (!row) throw new Error("page vanished immediately after insert")
-  return row
+  return db.insert(tutorialPage).values({ tutorialId, position, title, content }).returning().get()
 }
 
 export function insertAsset(input: {
@@ -219,31 +198,15 @@ export function insertAsset(input: {
   name: string
   contentType: string
   data: Buffer
-  sha256: string
   uploadedBy?: string | null
 }): AssetMeta {
-  const id = crypto.randomUUID()
-  db.insert(tutorialAsset)
-    .values({
-      id,
-      tutorialId: input.tutorialId,
-      name: input.name,
-      contentType: input.contentType,
-      size: input.data.byteLength,
-      sha256: input.sha256,
-      data: input.data,
-      uploadedBy: input.uploadedBy ?? null,
-      createdAt: new Date(),
-    })
-    .run()
-  return {
-    id,
-    name: input.name,
-    contentType: input.contentType,
-    size: input.data.byteLength,
-    sha256: input.sha256,
-    createdAt: new Date(),
-  }
+  // The hash doubles as the asset's ETag.
+  const sha256 = createHash("sha256").update(input.data).digest("hex")
+  return db
+    .insert(tutorialAsset)
+    .values({ ...input, size: input.data.byteLength, sha256 })
+    .returning(assetMetaColumns)
+    .get()
 }
 
 /** Pages and assets go with it via ON DELETE CASCADE. */
@@ -251,18 +214,25 @@ export function deleteTutorialRow(id: string): void {
   db.delete(tutorial).where(eq(tutorial.id, id)).run()
 }
 
-// A write names the revision it was based on and applies only if that is still current. Zero rows affected means someone else saved first, which the caller turns into a 409.
+export type DocKind = "config" | "compose" | "pages" | "page"
 
+/** A write names the revision it was based on and applies only if that is still current. Every write below throws this when someone else saved first. */
 export class StaleRevisionError extends Error {
   constructor(
-    readonly doc: string,
+    readonly doc: DocKind,
     readonly yourRev: number,
-    readonly currentRev: number,
+    readonly tutorialId: string,
+    readonly pageId?: string,
   ) {
-    super(`stale revision for ${doc}: had ${yourRev}, current is ${currentRev}`)
+    super(`stale revision for ${doc}: had ${yourRev}`)
     this.name = "StaleRevisionError"
   }
 }
+
+export class NotFoundError extends Error {}
+
+/** A request that is well-formed but cannot be applied; the message is shown to the author. */
+export class InvalidOperationError extends Error {}
 
 export interface ConfigUpdate {
   title: string
@@ -272,36 +242,35 @@ export interface ConfigUpdate {
   primaryService: string
 }
 
-/** Returns the new configRev, or null when the supplied rev was stale. */
-export function updateConfig(
+// Config and publication status share configRev, so publishing conflicts with a concurrent settings edit.
+function updateTutorialAtConfigRev(
   id: string,
   rev: number,
-  patch: ConfigUpdate,
+  patch: Partial<ConfigUpdate> & { status?: "draft" | "published" },
   userId: string,
-): number | null {
-  const rows = db
+): number {
+  const row = db
     .update(tutorial)
-    .set({
-      ...patch,
-      configRev: sql`${tutorial.configRev} + 1`,
-      updatedAt: new Date(),
-      updatedBy: userId,
-    })
+    .set({ ...patch, configRev: sql`${tutorial.configRev} + 1`, updatedAt: new Date(), updatedBy: userId })
     .where(and(eq(tutorial.id, id), eq(tutorial.configRev, rev)))
     .returning({ rev: tutorial.configRev })
-    .all()
-  return rows[0]?.rev ?? null
+    .get()
+  if (!row) throw new StaleRevisionError("config", rev, id)
+  return row.rev
 }
 
-export function updateComposeText(
-  id: string,
-  rev: number,
-  text: string,
-  userId: string,
-): number | null {
+export function updateConfig(id: string, rev: number, patch: ConfigUpdate, userId: string): number {
+  return updateTutorialAtConfigRev(id, rev, patch, userId)
+}
+
+export function setStatus(id: string, rev: number, status: "draft" | "published", userId: string): number {
+  return updateTutorialAtConfigRev(id, rev, { status }, userId)
+}
+
+export function updateComposeText(id: string, rev: number, text: string, userId: string): number {
   // One transaction so a version is never recorded for a write that lost the revision race, and never missing for one that won it.
   return db.transaction((tx) => {
-    const rows = tx
+    const row = tx
       .update(tutorial)
       .set({
         composeText: text,
@@ -311,53 +280,21 @@ export function updateComposeText(
       })
       .where(and(eq(tutorial.id, id), eq(tutorial.composeRev, rev)))
       .returning({ rev: tutorial.composeRev })
-      .all()
-    const next = rows[0]?.rev ?? null
-    if (next !== null) {
-      recordRevision(tx, {
-        tutorialId: id,
-        kind: "compose",
-        pageId: null,
-        rev: next,
-        content: text,
-        userId,
-      })
-    }
-    return next
+      .get()
+    if (!row) throw new StaleRevisionError("compose", rev, id)
+    recordRevision(tx, { tutorialId: id, kind: "compose", pageId: null, rev: row.rev, content: text, userId })
+    return row.rev
   })
 }
 
-export function setStatus(
-  id: string,
-  rev: number,
-  status: "draft" | "published",
-  userId: string,
-): number | null {
-  const rows = db
-    .update(tutorial)
-    .set({ status, configRev: sql`${tutorial.configRev} + 1`, updatedAt: new Date(), updatedBy: userId })
-    .where(and(eq(tutorial.id, id), eq(tutorial.configRev, rev)))
-    .returning({ rev: tutorial.configRev })
-    .all()
-  return rows[0]?.rev ?? null
-}
-
-/** Force a tutorial back to draft, ignoring revisions. Used when the mirror breaks. */
-export function forceUnpublish(id: string): void {
-  db.update(tutorial)
-    .set({ status: "draft", configRev: sql`${tutorial.configRev} + 1` })
-    .where(eq(tutorial.id, id))
-    .run()
-}
-
 export function updatePage(
-  pageId: string,
+  page: TutorialPageRow,
   rev: number,
   patch: { content: string; title?: string },
   userId: string,
-): number | null {
+): number {
   return db.transaction((tx) => {
-    const rows = tx
+    const row = tx
       .update(tutorialPage)
       .set({
         content: patch.content,
@@ -366,15 +303,14 @@ export function updatePage(
         updatedAt: new Date(),
         updatedBy: userId,
       })
-      .where(and(eq(tutorialPage.id, pageId), eq(tutorialPage.rev, rev)))
-      .returning({ rev: tutorialPage.rev, tutorialId: tutorialPage.tutorialId })
-      .all()
-    const row = rows[0]
-    if (!row) return null
+      .where(and(eq(tutorialPage.id, page.id), eq(tutorialPage.rev, rev)))
+      .returning({ rev: tutorialPage.rev })
+      .get()
+    if (!row) throw new StaleRevisionError("page", rev, page.tutorialId, page.id)
     recordRevision(tx, {
-      tutorialId: row.tutorialId,
+      tutorialId: page.tutorialId,
       kind: "page",
-      pageId,
+      pageId: page.id,
       rev: row.rev,
       content: patch.content,
       userId,
@@ -442,130 +378,81 @@ export function getPage(pageId: string): TutorialPageRow | null {
   return db.select().from(tutorialPage).where(eq(tutorialPage.id, pageId)).get() ?? null
 }
 
-/** Each checks pagesRev and renumbers densely in one transaction, so a concurrent read never sees a gap or a duplicate. */
+/** Runs `edit` against the pages in order, then writes the order it returns as positions 1..N and bumps pagesRev, all in one transaction, so a concurrent read never sees a gap or a duplicate. */
+function editPageList<T>(
+  tutorialId: string,
+  pagesRev: number,
+  edit: (tx: Tx, pages: TutorialPageRow[]) => { order: string[]; result: T },
+): { pagesRev: number; result: T } {
+  return db.transaction((tx) => {
+    const current = tx
+      .select({ pagesRev: tutorial.pagesRev })
+      .from(tutorial)
+      .where(eq(tutorial.id, tutorialId))
+      .get()
+    if (!current) throw new NotFoundError("tutorial not found")
+    if (current.pagesRev !== pagesRev) throw new StaleRevisionError("pages", pagesRev, tutorialId)
+
+    const pages = tx
+      .select()
+      .from(tutorialPage)
+      .where(eq(tutorialPage.tutorialId, tutorialId))
+      .orderBy(asc(tutorialPage.position), asc(tutorialPage.createdAt), asc(tutorialPage.id))
+      .all()
+    const { order, result } = edit(tx, pages)
+
+    order.forEach((id, i) => {
+      tx.update(tutorialPage).set({ position: i + 1 }).where(eq(tutorialPage.id, id)).run()
+    })
+    const next = tx
+      .update(tutorial)
+      .set({ pagesRev: sql`${tutorial.pagesRev} + 1`, updatedAt: new Date() })
+      .where(eq(tutorial.id, tutorialId))
+      .returning({ rev: tutorial.pagesRev })
+      .get()
+    return { pagesRev: next!.rev, result }
+  })
+}
 
 export function createPage(
   tutorialId: string,
   pagesRev: number,
   opts: { afterPageId?: string; title?: string; content?: string },
 ): { page: TutorialPageRow; pagesRev: number } {
-  return db.transaction((tx) => {
-    const current = tx.select().from(tutorial).where(eq(tutorial.id, tutorialId)).get()
-    if (!current) throw new Error("tutorial not found")
-    if (current.pagesRev !== pagesRev) {
-      throw new StaleRevisionError("pages", pagesRev, current.pagesRev)
-    }
-
-    const existing = tx
-      .select()
-      .from(tutorialPage)
-      .where(eq(tutorialPage.tutorialId, tutorialId))
-      .orderBy(asc(tutorialPage.position), asc(tutorialPage.createdAt), asc(tutorialPage.id))
-      .all()
-
-    const afterIdx = opts.afterPageId ? existing.findIndex((p) => p.id === opts.afterPageId) : -1
+  const { pagesRev: next, result } = editPageList(tutorialId, pagesRev, (tx, pages) => {
+    const afterIdx = opts.afterPageId ? pages.findIndex((p) => p.id === opts.afterPageId) : -1
     // Unknown afterPageId appends rather than failing: the page it named may have just been deleted, and appending is the harmless reading of the intent.
-    const insertAt = afterIdx >= 0 ? afterIdx + 1 : existing.length
-
-    const id = crypto.randomUUID()
-    const now = new Date()
-    tx.insert(tutorialPage)
-      .values({
-        id,
-        tutorialId,
-        position: insertAt + 1,
-        title: opts.title ?? "",
-        content: opts.content ?? "",
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run()
-
-    existing.slice(insertAt).forEach((p, i) => {
-      tx.update(tutorialPage)
-        .set({ position: insertAt + i + 2 })
-        .where(eq(tutorialPage.id, p.id))
-        .run()
-    })
-
-    const rev = tx
-      .update(tutorial)
-      .set({ pagesRev: sql`${tutorial.pagesRev} + 1`, updatedAt: now })
-      .where(eq(tutorial.id, tutorialId))
-      .returning({ rev: tutorial.pagesRev })
-      .all()[0]!.rev
-
-    const page = tx.select().from(tutorialPage).where(eq(tutorialPage.id, id)).get()!
-    return { page, pagesRev: rev }
+    const insertAt = afterIdx >= 0 ? afterIdx + 1 : pages.length
+    const page = tx
+      .insert(tutorialPage)
+      .values({ tutorialId, position: insertAt + 1, title: opts.title ?? "", content: opts.content ?? "" })
+      .returning()
+      .get()
+    const order = pages.map((p) => p.id)
+    order.splice(insertAt, 0, page.id)
+    return { order, result: page }
   })
+  return { page: result, pagesRev: next }
 }
 
 export function deletePage(tutorialId: string, pagesRev: number, pageId: string): number {
-  return db.transaction((tx) => {
-    const current = tx.select().from(tutorial).where(eq(tutorial.id, tutorialId)).get()
-    if (!current) throw new Error("tutorial not found")
-    if (current.pagesRev !== pagesRev) {
-      throw new StaleRevisionError("pages", pagesRev, current.pagesRev)
-    }
-
-    const existing = tx
-      .select()
-      .from(tutorialPage)
-      .where(eq(tutorialPage.tutorialId, tutorialId))
-      .orderBy(asc(tutorialPage.position), asc(tutorialPage.createdAt), asc(tutorialPage.id))
-      .all()
-    if (!existing.some((p) => p.id === pageId)) throw new Error("page not found")
-    if (existing.length <= 1) throw new Error("a tutorial must keep at least one page")
-
+  return editPageList(tutorialId, pagesRev, (tx, pages) => {
+    if (!pages.some((p) => p.id === pageId)) throw new NotFoundError("page not found")
+    if (pages.length <= 1) throw new InvalidOperationError("a tutorial must keep at least one page")
     tx.delete(tutorialPage).where(eq(tutorialPage.id, pageId)).run()
-    existing
-      .filter((p) => p.id !== pageId)
-      .forEach((p, i) => {
-        tx.update(tutorialPage).set({ position: i + 1 }).where(eq(tutorialPage.id, p.id)).run()
-      })
-
-    return tx
-      .update(tutorial)
-      .set({ pagesRev: sql`${tutorial.pagesRev} + 1`, updatedAt: new Date() })
-      .where(eq(tutorial.id, tutorialId))
-      .returning({ rev: tutorial.pagesRev })
-      .all()[0]!.rev
-  })
+    return { order: pages.filter((p) => p.id !== pageId).map((p) => p.id), result: null }
+  }).pagesRev
 }
 
 export function reorderPages(tutorialId: string, pagesRev: number, order: string[]): number {
-  return db.transaction((tx) => {
-    const current = tx.select().from(tutorial).where(eq(tutorial.id, tutorialId)).get()
-    if (!current) throw new Error("tutorial not found")
-    if (current.pagesRev !== pagesRev) {
-      throw new StaleRevisionError("pages", pagesRev, current.pagesRev)
-    }
-
-    const existing = tx
-      .select({ id: tutorialPage.id })
-      .from(tutorialPage)
-      .where(eq(tutorialPage.tutorialId, tutorialId))
-      .all()
-
+  return editPageList(tutorialId, pagesRev, (_tx, pages) => {
     // The client must send the complete set: a partial list would silently drop pages.
-    const have = new Set(existing.map((p) => p.id))
-    const want = new Set(order)
-    if (order.length !== existing.length || want.size !== order.length) {
-      throw new Error("order must list every page exactly once")
+    const have = new Set(pages.map((p) => p.id))
+    if (order.length !== pages.length || new Set(order).size !== order.length || !order.every((id) => have.has(id))) {
+      throw new InvalidOperationError("order must list every page exactly once")
     }
-    for (const id of order) if (!have.has(id)) throw new Error("order names an unknown page")
-
-    order.forEach((id, i) => {
-      tx.update(tutorialPage).set({ position: i + 1 }).where(eq(tutorialPage.id, id)).run()
-    })
-
-    return tx
-      .update(tutorial)
-      .set({ pagesRev: sql`${tutorial.pagesRev} + 1`, updatedAt: new Date() })
-      .where(eq(tutorial.id, tutorialId))
-      .returning({ rev: tutorial.pagesRev })
-      .all()[0]!.rev
-  })
+    return { order, result: null }
+  }).pagesRev
 }
 
 export function deleteAsset(assetId: string): void {
@@ -573,22 +460,5 @@ export function deleteAsset(assetId: string): void {
 }
 
 export function countTutorialsByAuthor(authorId: string): number {
-  return (
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(tutorial)
-      .where(eq(tutorial.authorId, authorId))
-      .get()?.n ?? 0
-  )
-}
-
-export function recordMirrorSuccess(id: string, hash: string): void {
-  db.update(tutorial)
-    .set({ composeMirrorHash: hash, composeMirroredAt: new Date(), composeMirrorError: null })
-    .where(eq(tutorial.id, id))
-    .run()
-}
-
-export function recordMirrorFailure(id: string, error: string): void {
-  db.update(tutorial).set({ composeMirrorError: error }).where(eq(tutorial.id, id)).run()
+  return db.select({ n: count() }).from(tutorial).where(eq(tutorial.authorId, authorId)).get()?.n ?? 0
 }

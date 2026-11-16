@@ -73,7 +73,6 @@ export function ensureAdmin(email: string): { userId: string; outcome: "created"
       emailVerified: true,
       role: "admin",
       banned: false,
-      disabled: false,
       isAnonymous: false,
     })
     .run();

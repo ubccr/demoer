@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiPost } from "@/lib/api"
 import { authClient } from "@/lib/auth"
 import type { JoinResponse } from "@/types"
 import { Label } from "@/components/ui/label"
@@ -32,11 +32,7 @@ export function ClassCodeForm({
     if (value.length < CODE_LENGTH) return
     setBusy(true)
     try {
-      const res = await apiFetch<JoinResponse>("/classes/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: value }),
-      })
+      const res = await apiPost<JoinResponse>("/classes/join", { code: value })
       // Refresh the auth client's session cache, then enter the app.
       await authClient.getSession({ query: { disableCookieCache: true } })
       toast.success(res.resumed ? `Welcome back, ${res.displayName}` : `Joined ${res.className} as ${res.displayName}`)

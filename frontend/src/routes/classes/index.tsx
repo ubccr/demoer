@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { apiFetch } from "@/lib/api"
+import { apiFetch, apiPost } from "@/lib/api"
 import { fetchSession, canTeach, isAdmin, authClient } from "@/lib/auth"
 import type { ClassSummary, TutorialMeta } from "@/types"
 import { Card, CardContent } from "@/components/ui/card"
@@ -71,7 +71,7 @@ function ClassesPage() {
   const removeClass = async (id: string, name: string) => {
     setClasses((prev) => prev.filter((c) => c.id !== id))
     try {
-      await apiFetch(`/classes/${id}/delete`, { method: "POST" })
+      await apiPost(`/classes/${id}/delete`)
       toast.success(`Deleted ${name}`)
     } catch {
       toast.error("Could not delete class")
@@ -173,11 +173,7 @@ function CreateClassDialog({ tutorials, onCreated }: { tutorials: TutorialMeta[]
     }
     setBusy(true)
     try {
-      await apiFetch("/classes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, tutorialSlugs: [...selected], durationMinutes: duration }),
-      })
+      await apiPost("/classes", { name, tutorialSlugs: [...selected], durationMinutes: duration })
       toast.success("Class created")
       onCreated()
     } catch {

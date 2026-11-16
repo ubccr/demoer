@@ -2,21 +2,18 @@ import type { Duplex } from "node:stream";
 import type { createNodeWebSocket } from "@hono/node-ws";
 import type { App } from "../http/context.js";
 import { isAllowedOrigin } from "../config.js";
-import { auth, isAdmin } from "../auth.js";
+import { auth } from "../auth.js";
+import { isAdmin } from "../../../shared/roles.js";
 import { wsLog } from "../debug.js";
 import { WS_CONTAINER_DEAD } from "../types.js";
-import type { PendingSession } from "../types.js";
+import type { Session, TerminalTarget } from "../types.js";
 import {
     execSession,
     resizeExec,
     isContainerRunning,
     getDemoerContainerInfo,
 } from "../sessions/docker.js";
-import {
-    acquireSession,
-    releaseSession,
-    getSessionOwner,
-} from "../sessions/sessions.js";
+import { acquireSession, getSession, releaseSession } from "../sessions/sessions.js";
 import {
     getOrCreateTerminal,
     attachClient,
@@ -45,22 +42,13 @@ function isAllowedWsOrigin(
 
 
 
+// A service without a terminal (`demoer.exec: "false"`) is absent from `terminals`, so a hand-crafted request for one falls back to the primary.
 function resolveTerminalTarget(
-    session: PendingSession,
-    requestedService: string | undefined,
-): { service: string; containerId: string | undefined; shell: string; user: string; workdir: string } {
-    // Services with demoer.exec=false are absent from shells, so a hand-crafted request for one falls back to the primary.
-    const service =
-        requestedService && session.shells.has(requestedService)
-            ? requestedService
-            : session.primaryService;
-    return {
-        service,
-        containerId: session.containers.get(service),
-        shell: session.shells.get(service) || "/bin/sh",
-        user: session.users.get(service) || "",
-        workdir: session.workdirs.get(service) || "",
-    };
+    session: Session,
+    requested: string | undefined,
+): TerminalTarget & { service: string } {
+    const service = requested && session.terminals.has(requested) ? requested : session.primaryService;
+    return { service, ...session.terminals.get(service)! };
 }
 
 // Returns true for any resize message, valid or not, so it is never forwarded to the shell.
@@ -109,7 +97,7 @@ export function registerWebSocketRoutes(app: App, upgradeWebSocket: UpgradeWebSo
                 .getSession({ headers: c.req.raw.headers })
                 .catch(() => null);
             if (!authed?.user) return c.text("Unauthorized", 401);
-            const owner = getSessionOwner(sessionId);
+            const owner = getSession(sessionId)?.userId;
             if (owner && owner !== authed.user.id) {
                 wsLog.warn(
                     { sessionId, owner, caller: authed.user.id },
@@ -125,14 +113,6 @@ export function registerWebSocketRoutes(app: App, upgradeWebSocket: UpgradeWebSo
             );
             if (!session) return c.text("Invalid or expired session", 403);
 
-            wsLog.debug(
-                {
-                    primaryService: session.primaryService,
-                    serviceNames: session.serviceNames,
-                    data: session.containers,
-                },
-                "session resolved",
-            );
             c.set("pending", session);
             return next();
         },
@@ -144,26 +124,9 @@ export function registerWebSocketRoutes(app: App, upgradeWebSocket: UpgradeWebSo
             const termId = c.req.query("term") || target.service;
             let term: LiveTerminal | null = null;
 
-            wsLog.debug(
-                {
-                    service: target.service,
-                    termId,
-                    targetContainerId: target.containerId?.slice(0, 12),
-                    targetShell: target.shell,
-                    targetUser: target.user || "(default)",
-                    targetWorkdir: target.workdir || "(default)",
-                },
-                "target resolved",
-            );
 
             return {
                 async onOpen(_event, ws) {
-                    if (!target.containerId) {
-                        wsLog.error("No container ID found for service");
-                        // 1000: nothing to attach to, so retrying can't help.
-                        ws.close(1000, "no container");
-                        return;
-                    }
                     // A container whose entrypoint died still has an id, so the attach would fail with 1011 and the client would retry for a minute with no explanation. WS_CONTAINER_DEAD is terminal and carries the reason.
                     if (!(await isContainerRunning(target.containerId))) {
                         wsLog.warn(

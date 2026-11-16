@@ -1,17 +1,15 @@
 import fs from "fs"
 import path from "path"
-import yaml from "js-yaml"
+import { parse as parseYaml } from "yaml"
 import { tutorialsLog as log } from "../debug.js"
 import {
   getDbTutorialBySlug,
   listDbTutorials,
+  listDbTutorialSlugs,
   toMeta,
   toTutorialWithPages,
 } from "./tutorial-store.js"
-import { ensureComposeMirrored } from "./compose-mirror.js"
-import type { TutorialMeta, TutorialWithPages, TutorialSessionInfo } from "../types.js"
-
-export type { TutorialMeta, TutorialWithPages, TutorialSessionInfo }
+import type { TutorialMeta, TutorialWithPages } from "../types.js"
 
 const contentDir = process.env.CONTENT_DIR || path.join(process.cwd(), "..", "content")
 
@@ -24,21 +22,16 @@ interface ConfigYaml {
 }
 
 interface ComposeYaml {
-  services?: Record<string, {
-    labels?: Record<string, string>
-  }>
+  services?: Record<string, unknown>
 }
 
-// Rejects path separators and traversal so path.join can never leave contentDir.
-const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/i
-
-function isValidSlug(slug: string): boolean {
-  return SLUG_RE.test(slug)
-}
-
-// Stricter, for paths that are written. Lowercase-only because a case-insensitive filesystem folds "Foo" and "foo"; length-capped because the slug becomes a subdomain label.
-const WRITE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
+// No path separators or dots, so path.join can never leave contentDir. Lowercase-only because a case-insensitive filesystem folds "Foo" and "foo"; length-capped because the slug becomes a subdomain label.
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const RESERVED_SLUGS = new Set(["api", "ws", "assets", "content", "new", "admin", "node_modules"])
+
+export function isValidSlug(slug: unknown): slug is string {
+  return typeof slug === "string" && SLUG_RE.test(slug) && !RESERVED_SLUGS.has(slug)
+}
 
 export class BadSlugError extends Error {
   constructor(slug: string) {
@@ -48,9 +41,7 @@ export class BadSlugError extends Error {
 }
 
 export function assertValidSlug(slug: string): string {
-  if (typeof slug !== "string" || !WRITE_SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug)) {
-    throw new BadSlugError(slug)
-  }
+  if (!isValidSlug(slug)) throw new BadSlugError(slug)
   return slug
 }
 
@@ -68,71 +59,40 @@ export function tutorialDir(slug: string): string {
   return dir
 }
 
-// js-yaml v4's default schema has no code-executing types, so the risk is resource exhaustion.
 const MAX_YAML_BYTES = 256 * 1024
-const MAX_YAML_ALIASES = 100
-const MAX_YAML_NODES = 50_000
 
-// Alias expansion is exponential (billion laughs), so count aliases before parsing.
-function aliasCount(text: string): number {
-  return (text.match(/(?:^|[\s[{,])[&*][A-Za-z0-9_.\-]+/g) ?? []).length
-}
-
-// Not `JSON.stringify(x).length`: stringify on a bomb is itself the exhaustion.
-function withinNodeBudget(value: unknown, budget = MAX_YAML_NODES): boolean {
-  let seen = 0
-  const walk = (v: unknown): boolean => {
-    if (++seen > budget) return false
-    if (Array.isArray(v)) return v.every(walk)
-    if (v && typeof v === "object") return Object.values(v).every(walk)
-    return true
-  }
-  return walk(value)
-}
-
-/** Returns null instead of throwing: one broken tutorial must not take down the listing. */
+/** Returns null instead of throwing: one broken tutorial must not take down the listing. The size cap and the parser's alias limit (100 expansions, its default) bound a hostile file. */
 export function parseYamlSafely<T>(text: string, context: Record<string, unknown> = {}): T | null {
   if (text.length > MAX_YAML_BYTES) {
     log.warn({ ...context, bytes: text.length, max: MAX_YAML_BYTES }, "YAML file too large")
     return null
   }
-  const aliases = aliasCount(text)
-  if (aliases > MAX_YAML_ALIASES) {
-    log.warn({ ...context, aliases, max: MAX_YAML_ALIASES }, "YAML file has too many aliases")
-    return null
-  }
   try {
-    const parsed = yaml.load(text)
-    if (typeof parsed !== "object" || parsed === null) return null
-    if (!withinNodeBudget(parsed)) {
-      log.warn({ ...context, max: MAX_YAML_NODES }, "YAML file expands to too many nodes")
-      return null
-    }
-    return parsed as T
+    // `merge` because compose files use `<<:` and docker compose resolves it.
+    const parsed: unknown = parseYaml(text, { merge: true })
+    return typeof parsed === "object" && parsed !== null ? (parsed as T) : null
   } catch (err) {
     log.warn({ err, ...context }, "failed to parse YAML")
     return null
   }
 }
 
-// Runs on every launch request, so the parseYamlSafely limits also bound a hostile file already on disk.
-function loadYamlFile<T>(filePath: string, slug: string): T | null {
-  if (!fs.existsSync(filePath)) return null
-  let text: string
+function readTextFile(filePath: string): string | null {
   try {
-    text = fs.readFileSync(filePath, "utf-8")
+    return fs.readFileSync(filePath, "utf-8")
   } catch (err) {
-    log.warn({ err, slug, filePath }, "failed to read YAML file")
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") log.warn({ err, filePath }, "failed to read file")
     return null
   }
-  return parseYamlSafely<T>(text, { slug, filePath })
 }
 
-function readConfig(slug: string): ConfigYaml | null {
-  if (!isValidSlug(slug)) {
-    log.warn({ slug }, "rejected invalid slug")
-    return null
-  }
+function loadYamlFile<T>(filePath: string, slug: string): T | null {
+  const text = readTextFile(filePath)
+  return text === null ? null : parseYamlSafely<T>(text, { slug, filePath })
+}
+
+export function readConfigFromDisk(slug: string): ConfigYaml | null {
+  if (!isValidSlug(slug)) return null
   return loadYamlFile<ConfigYaml>(path.join(contentDir, slug, "config.yml"), slug)
 }
 
@@ -144,8 +104,6 @@ export function getContentDir(): string {
   return contentDir
 }
 
-export const readConfigFromDisk = readConfig
-
 export function listContentDirNames(): string[] {
   if (!fs.existsSync(contentDir)) return []
   return fs
@@ -155,17 +113,10 @@ export function listContentDirNames(): string[] {
     .sort()
 }
 
-/** Returns raw text on purpose: the importer stores it verbatim, and a js-yaml round trip would drop every comment. */
+/** Returns raw text on purpose: the importer stores it verbatim, and a parse and re-serialise would drop every comment. */
 export function readDiskCompose(slug: string): string | null {
   if (!isValidSlug(slug)) return null
-  const file = path.join(contentDir, slug, "container", "docker-compose.yml")
-  if (!fs.existsSync(file)) return null
-  try {
-    return fs.readFileSync(file, "utf-8")
-  } catch (err) {
-    log.warn({ err, slug, file }, "failed to read compose file")
-    return null
-  }
+  return readTextFile(path.join(contentDir, slug, "container", "docker-compose.yml"))
 }
 
 export function readDiskPages(slug: string): { page: number; content: string }[] {
@@ -222,7 +173,7 @@ export function listDiskTutorials(): TutorialMeta[] {
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const config = readConfig(entry.name)
+    const config = readConfigFromDisk(entry.name)
     if (!config) continue
 
     results.push({
@@ -238,7 +189,7 @@ export function listDiskTutorials(): TutorialMeta[] {
 }
 
 export function getDiskTutorial(slug: string): TutorialWithPages | null {
-  const config = readConfig(slug)
+  const config = readConfigFromDisk(slug)
   if (!config) return null
   return {
     slug,
@@ -262,7 +213,7 @@ export function listTutorials(opts: ListOptions = {}): TutorialMeta[] {
   const fromDb = rows.map(toMeta)
 
   // Suppress every slug that has a row, drafts included, so an unpublished tutorial cannot reappear through its disk copy.
-  const claimed = new Set(listDbTutorials(true).map((r) => r.slug))
+  const claimed = new Set(opts.includeDrafts ? rows.map((r) => r.slug) : listDbTutorialSlugs())
   const fromDisk = listDiskTutorials().filter((t) => !claimed.has(t.slug))
 
   return [...fromDb, ...fromDisk]
@@ -278,75 +229,39 @@ export function isDraftTutorial(slug: string): boolean {
   return getDbTutorialBySlug(slug)?.status === "draft"
 }
 
-export function getSessionInfo(slug: string): TutorialSessionInfo | null {
-  log.debug({ slug }, "getSessionInfo")
+export interface LaunchSpec {
+  /** The build context, and the working directory `docker compose` runs in. */
+  dir: string
+  composeText: string
+  /** The configured primary service; may be empty or name a service that no longer exists. */
+  primary: string
+  /** In compose-file order, which is the order the terminal tabs follow. */
+  serviceOrder: string[]
+}
+
+/** Returns null when the slug has nothing launchable. A database row supplies the compose text; a disk-only tutorial supplies its docker-compose.yml. */
+export function getLaunchSpec(slug: string): LaunchSpec | null {
   if (!isValidSlug(slug)) return null
 
-  // The compose directory is always on disk: build contexts, .env and Dockerfiles are never moved into the database.
-  const composePath = path.join(contentDir, slug, "container")
-  const composeFile = path.join(composePath, "docker-compose.yml")
-
   const row = getDbTutorialBySlug(slug)
-  let primaryPreference: string
-  let composeData: ComposeYaml | null
+  const config = row ? null : readConfigFromDisk(slug)
+  if (!row && !config) return null
 
-  if (row) {
-    // The row's text decides service names and shells, but docker runs the file in composePath. If they differ, stop rather than attach terminals to the wrong container.
-    const mirror = ensureComposeMirrored(row)
-    if (!mirror.ok) {
-      log.error(
-        { slug, state: mirror.state, err: mirror.error },
-        "compose mirror out of sync — refusing to launch",
-      )
-      return null
-    }
-    primaryPreference = row.primaryService
-    composeData = parseYamlSafely<ComposeYaml>(row.composeText, { slug, source: "db" })
-  } else {
-    const config = readConfig(slug)
-    if (!config) {
-      log.debug({ slug }, "no config.yml found")
-      return null
-    }
-    primaryPreference = config.primary || ""
-    composeData = loadYamlFile<ComposeYaml>(composeFile, slug)
-  }
-
-  if (!composeData?.services) {
-    log.debug({ composeFile }, "compose file missing or has no services")
+  const composeText = row ? row.composeText : readDiskCompose(slug)
+  const services = composeText ? parseYamlSafely<ComposeYaml>(composeText, { slug })?.services : null
+  if (!composeText || !services || Object.keys(services).length === 0) {
+    log.debug({ slug }, "compose file missing or has no services")
     return null
   }
 
-  if (Object.keys(composeData.services).length === 0) {
-    log.debug({ composeFile }, "compose file has an empty services map")
-    return null
+  // Created on demand: a tutorial written in the browser has no build context until an operator adds one.
+  const dir = path.join(tutorialDir(slug), "container")
+  fs.mkdirSync(dir, { recursive: true })
+
+  return {
+    dir,
+    composeText,
+    primary: row ? row.primaryService : (config?.primary ?? ""),
+    serviceOrder: Object.keys(services),
   }
-
-  // Labels: `demoer.exec: "false"` keeps a service running but without a terminal; `demoer.user` and `demoer.workdir` match `docker exec -u` and `-w`, defaulting to the image's.
-  const serviceNames: string[] = []
-  const shells = new Map<string, string>()
-  const users = new Map<string, string>()
-  const workdirs = new Map<string, string>()
-  for (const [name, svc] of Object.entries(composeData.services)) {
-    if (String(svc.labels?.["demoer.exec"] ?? "").toLowerCase() === "false") continue
-    serviceNames.push(name)
-    shells.set(name, svc.labels?.["demoer.shell"] || "/bin/sh")
-    users.set(name, svc.labels?.["demoer.user"] || "")
-    workdirs.set(name, svc.labels?.["demoer.workdir"] || "")
-  }
-
-  const [firstAttachable] = serviceNames
-  if (!firstAttachable) {
-    log.warn({ composeFile }, "every service sets demoer.exec=false — no attachable terminal")
-    return null
-  }
-
-  // The primary terminal must be attachable; fall back to the first attachable service.
-  const primary =
-    primaryPreference && serviceNames.includes(primaryPreference)
-      ? primaryPreference
-      : firstAttachable
-  log.debug({ composePath, primary, serviceNames, data: shells }, "getSessionInfo resolved")
-
-  return { composePath, primary, serviceNames, shells, users, workdirs }
 }

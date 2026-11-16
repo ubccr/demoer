@@ -1,7 +1,6 @@
 export * from "@shared/types"
-import type { MineSessionResponse, SessionInfoResponse } from "@shared/types"
+import type { MineSessionResponse } from "@shared/types"
 
-export type SessionCheckResponse = SessionInfoResponse
 export type ActiveSessionSummary = MineSessionResponse
 
 export type ActivityEventType =
@@ -107,8 +106,6 @@ export interface AuthoringSummary {
   pageCount: number
   assetCount: number
   updatedAt: number | null
-  mirrorState: string | null
-  mirrorError: string | null
   /** False for tutorials that exist only on disk; import them to edit. */
   editable: boolean
 }
@@ -143,7 +140,6 @@ export interface AuthoringDetail extends AuthoringSummary {
   pagesRev: number
   pages: AuthoringPageSummary[]
   assets: TutorialAssetMeta[]
-  mirror: { state: string; present: boolean; size: number | null }
 }
 
 export interface RevisionSummary {
@@ -180,14 +176,6 @@ export interface ComposeDoc {
   canOverrideLint: boolean
   composeEditingEnabled: boolean
   lint: import("@shared/compose-lint").LintFinding[]
-  disk: {
-    state: "in-sync" | "missing" | "stale" | "drift"
-    present: boolean
-    size: number | null
-    mtime: number | null
-    diskText?: string
-  }
-  mirrorError: string | null
   buildContext: { name: string; size: number; dir: boolean }[]
   liveSessions: number
 }
@@ -241,5 +229,6 @@ export interface AdminUser {
   email: string
   role: string | null
   banned: boolean | null
+  banReason: string | null
   createdAt: string | Date
 }

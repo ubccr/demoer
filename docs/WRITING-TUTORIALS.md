@@ -101,10 +101,11 @@ Press **Save compose file** to run the checks on the server, even if you changed
 nothing. This is how you see the errors in a tutorial you imported from disk. A
 file that did not change keeps its revision, and it adds nothing to the history.
 
-A saved compose file is also written to
-`content/<slug>/container/docker-compose.yml`. Docker builds and runs from that
-file. If the write fails, the app says so and unpublishes the tutorial, because
-a tutorial that cannot start is worse than a tutorial that is not offered.
+The saved compose text lives in the database only. When a learner starts the
+tutorial, the app gives that text to Docker and runs it in
+`content/<slug>/container/`, so a `build:` section and a `.env` file still
+resolve against that directory. After an import, the `docker-compose.yml` in
+that directory is no longer read: edit the compose file in the browser.
 
 ### Limits
 

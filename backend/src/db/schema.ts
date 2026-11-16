@@ -17,8 +17,6 @@ export const user = sqliteTable("user", {
   banned: integer("banned", { mode: "boolean" }),
   banReason: text("ban_reason"),
   banExpires: integer("ban_expires", { mode: "timestamp" }),
-  // Deprecated (superseded by `banned`); retained to keep the migration additive.
-  disabled: integer("disabled", { mode: "boolean" }).notNull().default(true),
   isAnonymous: integer("is_anonymous", { mode: "boolean" }),
 })
 
@@ -98,20 +96,16 @@ export const tutorialSession = sqliteTable("tutorial_session", {
   liveSessionId: text("live_session_id"),
 })
 
-// The source of truth for a live set of containers. Container IDs are not stored: they change on reset and are re-derived from Docker.
+// The source of truth for which sessions exist. Container ids, shells and users are not stored: they are read from the containers and their labels.
 export const liveSession = sqliteTable("live_session", {
   id: text("id").primaryKey(), // sessionId UUID == compose project suffix (demoer-<id>)
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   classId: text("class_id").references(() => classroom.id, { onDelete: "cascade" }),
   slug: text("slug").notNull(),
-  composePath: text("compose_path").notNull(),
+  // The configured primary while the session is "creating"; the service actually chosen once it runs.
   primaryService: text("primary_service").notNull(),
+  // Services with a terminal, in tab order. Empty while the session is "creating".
   serviceNames: text("service_names", { mode: "json" }).notNull().$type<string[]>(),
-  shells: text("shells", { mode: "json" }).notNull().$type<Record<string, string>>(),
-  // From the `demoer.user` label. Empty string means the image's default user.
-  users: text("users", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
-  // From the `demoer.workdir` label. Empty string means the image's default workdir.
-  workdirs: text("workdirs", { mode: "json" }).notNull().default(sql`'{}'`).$type<Record<string, string>>(),
   exposedPorts: text("exposed_ports", { mode: "json" }).notNull().$type<ExposedPort[]>(),
   // 1-based.
   currentPage: integer("current_page").notNull().default(1),
@@ -120,7 +114,7 @@ export const liveSession = sqliteTable("live_session", {
   lastActiveAt: integer("last_active_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 })
 
-// The database holds prose, metadata and the compose text. The build context stays on disk under content/<slug>/container/, and the compose text is mirrored there on save (compose-mirror.ts).
+// The database holds prose, metadata and the compose text. The build context stays on disk under content/<slug>/container/, where `docker compose` runs with the compose text on stdin.
 
 export const tutorial = sqliteTable("tutorial", {
   // Surrogate key so pages and assets survive a slug rename without relying on ON UPDATE CASCADE, which drizzle-kit will not generate.
@@ -134,11 +128,6 @@ export const tutorial = sqliteTable("tutorial", {
   primaryService: text("primary_service").notNull().default(""),
 
   composeText: text("compose_text").notNull().default(""),
-  // sha256 of the bytes last successfully written to disk. This is what tells "the file on disk is ours" apart from "someone edited it behind our back".
-  composeMirrorHash: text("compose_mirror_hash"),
-  composeMirroredAt: integer("compose_mirrored_at", { mode: "timestamp" }),
-  // Set when the mirror write failed. Non-null blocks publishing.
-  composeMirrorError: text("compose_mirror_error"),
 
   status: text("status").notNull().default("draft").$type<"draft" | "published">(),
   authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
   type ColumnDef,
@@ -229,11 +230,18 @@ function SortHeader({
   );
 }
 
+// A stable empty array: the table would rebuild its row model on every render if it got a new one each time.
+const NO_EVENTS: ActivityEvent[] = [];
+
 function EventsPage() {
-  const [events, setEvents] = useState<ActivityEvent[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [generatedAt, setGeneratedAt] = useState<number | null>(null);
+  const { data, isError, isFetching: loading, refetch: load } = useQuery({
+    queryKey: ["events"],
+    queryFn: () => apiFetch<EventsResponse>("/events"),
+    refetchInterval: REFRESH_MS,
+  });
+  const events = data?.events ?? NO_EVENTS;
+  const generatedAt = data?.generatedAt ?? null;
+  const error = isError ? "Failed to load events" : null;
   const [sorting, setSorting] = useState<SortingState>([
     { id: "at", desc: true },
   ]);
@@ -241,30 +249,6 @@ function EventsPage() {
   const [typeFilter, setTypeFilter] = useState<ActivityEventType | "all">(
     "all",
   );
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<EventsResponse>("/events");
-      setEvents(res.events);
-      setGeneratedAt(res.generatedAt);
-      setError(null);
-    } catch {
-      setError("Failed to load events");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    timer.current = setInterval(load, REFRESH_MS);
-    return () => {
-      if (timer.current) clearInterval(timer.current);
-    };
-  }, [load]);
-
   const columns = useMemo<ColumnDef<ActivityEvent>[]>(
     () => [
       {
@@ -393,7 +377,7 @@ function EventsPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={load}
+              onClick={() => load()}
               disabled={loading}
             >
               <RefreshCwIcon

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { apiFetch } from "@/lib/api"
+import { apiFetch, apiPost } from "@/lib/api"
 import { fetchSession, canTeach } from "@/lib/auth"
 import type { ClassDetail } from "@/types"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -80,9 +81,27 @@ function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string
 }
 
 function ClassDetailPage() {
-  const initial = Route.useLoaderData()
+  const initial: ClassDetail = Route.useLoaderData()
   const navigate = useNavigate()
-  const [data, setData] = useState<ClassDetail>(initial)
+  const queryClient = useQueryClient()
+  const queryKey = ["class", initial.class.id]
+  const setData = (update: (prev: ClassDetail) => ClassDetail) =>
+    queryClient.setQueryData<ClassDetail>(queryKey, (prev) => prev && update(prev))
+  // A toggle in flight is newer than anything the poll can report, so the poll must not overwrite it and flicker the switch back.
+  const savingJoinRef = useRef(false)
+  const { data = initial, refetch: load } = useQuery<ClassDetail>({
+    queryKey,
+    queryFn: async () => {
+      const next = await apiFetch<ClassDetail>(`/classes/${initial.class.id}`)
+      const shown = queryClient.getQueryData<ClassDetail>(queryKey)
+      return savingJoinRef.current && shown
+        ? { ...next, class: { ...next.class, joinOpen: shown.class.joinOpen } }
+        : next
+    },
+    initialData: initial,
+    // An ended class no longer changes.
+    refetchInterval: (query) => (query.state.data?.class.status === "active" ? REFRESH_MS : false),
+  })
   const [copied, setCopied] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [ending, setEnding] = useState(false)
@@ -90,32 +109,8 @@ function ClassDetailPage() {
   const [extendValue, setExtendValue] = useState("30")
   const [extending, setExtending] = useState(false)
   const [savingJoin, setSavingJoin] = useState(false)
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-  // A toggle in flight is newer than anything the 4s poll can report, so the poll must not overwrite it and flicker the switch back.
-  const savingJoinRef = useRef(false)
-
   const cls = data.class
   const active = cls.status === "active"
-
-  const load = useCallback(() => {
-    apiFetch<ClassDetail>(`/classes/${cls.id}`)
-      .then((next) =>
-        setData((prev) =>
-          savingJoinRef.current
-            ? { ...next, class: { ...next.class, joinOpen: prev.class.joinOpen } }
-            : next,
-        ),
-      )
-      .catch(() => {})
-  }, [cls.id])
-
-  useEffect(() => {
-    if (!active) return
-    timer.current = setInterval(load, REFRESH_MS)
-    return () => {
-      if (timer.current) clearInterval(timer.current)
-    }
-  }, [active, load])
 
   const copy = () => {
     navigator.clipboard.writeText(cls.inviteCode).then(() => {
@@ -141,14 +136,7 @@ function ClassDetailPage() {
     }
     setExtending(true)
     try {
-      const res = await apiFetch<{ clamped: boolean; maxDurationMinutes: number }>(
-        `/classes/${cls.id}/extend`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ minutes }),
-        },
-      )
+      const res = await apiPost<{ clamped: boolean; maxDurationMinutes: number }>(`/classes/${cls.id}/extend`, { minutes })
       if (res.clamped) {
         const cap = res.maxDurationMinutes
         const capText =
@@ -174,11 +162,7 @@ function ClassDetailPage() {
     setSavingJoin(true)
     setData((d) => ({ ...d, class: { ...d.class, joinOpen: open } }))
     try {
-      await apiFetch(`/classes/${cls.id}/join-open`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ open }),
-      })
+      await apiPost(`/classes/${cls.id}/join-open`, { open })
       toast.success(open ? "Class is open to new students" : "Class is closed to new students")
     } catch {
       setData((d) => ({ ...d, class: { ...d.class, joinOpen: previous } }))
@@ -192,7 +176,7 @@ function ClassDetailPage() {
   const endClass = async () => {
     setEnding(true)
     try {
-      await apiFetch(`/classes/${cls.id}/end`, { method: "POST" })
+      await apiPost(`/classes/${cls.id}/end`)
       toast.success("Class ended")
       load()
     } catch {
@@ -204,7 +188,7 @@ function ClassDetailPage() {
 
   const deleteClass = async () => {
     try {
-      await apiFetch(`/classes/${cls.id}/delete`, { method: "POST" })
+      await apiPost(`/classes/${cls.id}/delete`)
       toast.success(`Deleted ${cls.name}`)
       navigate({ to: "/classes" })
     } catch {

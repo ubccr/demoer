@@ -115,6 +115,7 @@ demoer/
 |   |   +-- events.ts         Activity event log
 |   |   +-- tracking.ts       Per-class record of tutorial starts
 |   |   +-- debug.ts          pino loggers
+|   |   +-- topic.ts          In-process publish and subscribe
 |   |   +-- types.ts          Backend-only types; re-exports shared/types.ts
 |   |   +-- routes/
 |   |   |   +-- sessions.ts   Session REST routes and their SSE streams
@@ -128,19 +129,20 @@ demoer/
 |   |   |   +-- context.ts    Hono app and request variable types
 |   |   |   +-- client-key.ts Client address behind trusted proxies
 |   |   |   +-- rate-limit.ts In-memory rate limiter
-|   |   |   +-- sse.ts        Wake latch for SSE loops
+|   |   |   +-- sse.ts        Queued SSE stream with a heartbeat
+|   |   |   +-- guards.ts     Role guards and JSON body validation
 |   |   +-- sessions/
 |   |   |   +-- sessions.ts   Session lifecycle and in-memory state
 |   |   |   +-- docker.ts     Docker Engine and Compose control
 |   |   |   +-- terminals.ts  Durable server-owned terminals
 |   |   |   +-- proxy.ts      Host-based reverse proxy
+|   |   |   +-- probe.ts      Tells an HTTPS upstream from an HTTP one
 |   |   |   +-- launch-progress.ts  Launch progress channels
 |   |   |   +-- status.ts     Host, Docker, and session status for admins
 |   |   +-- tutorials/
 |   |   |   +-- tutorials.ts  Reads tutorial content, from the database or disk
 |   |   |   +-- tutorial-store.ts   Database reads and writes for tutorials
 |   |   |   +-- tutorial-import.ts  Copies disk tutorials into the database
-|   |   |   +-- compose-mirror.ts   Writes compose text to disk and checks it
 |   |   |   +-- asset-types.ts      Image type detection for uploads
 |   |   |   +-- presence.ts   Who else has this tutorial open (SSE)
 |   |   +-- db/
@@ -152,6 +154,7 @@ demoer/
 |   +-- test/                 Vitest tests
 +-- shared/                   Imported by both the backend and the frontend
 |   +-- compose-lint.ts       Compose safety rules
+|   +-- roles.ts              Role checks
 |   +-- types.ts              Types for API responses
 +-- deploy/                   Compose file, Traefik config, and entrypoint
 +-- docs/                     Guides for tutorial authors
@@ -220,15 +223,26 @@ memory and in the `live_session` row.
 The user opens a tutorial. The backend does these steps:
 
 1. It looks for an existing session for this user and this tutorial. If it finds
-   one, it reuses that session.
-2. It creates a `live_session` row with the state `creating`.
-3. It starts the containers with `docker compose up`. The compose project name is
-   `demoer-<sessionId>`.
-4. It reads the published ports of each container.
+   one, it returns that session.
+2. It creates a `live_session` row with the state `creating`, and answers the
+   request at once with the session ID.
+3. In the background, it starts the containers with `docker compose up`. The
+   compose project name is `demoer-<sessionId>`. The compose text goes to
+   `docker compose` on standard input, and the command runs in
+   `content/<slug>/container/`, so a `build:` section and `.env` resolve there.
+4. It lists the containers of the project. It reads the terminal labels and the
+   published ports from that list.
 5. It sets the state to `running`.
 
-The backend streams the `docker compose` output to the browser. The browser shows
-the pull and start progress.
+The browser opens one Server-Sent Events stream for the session ID while the
+state is `creating`. The stream carries the `docker compose` output and ends
+with `ready` or `error`. The backend replays the stream from the start, so a
+browser that connects late or reconnects misses nothing. A launch that fails
+removes its session.
+
+Every later command (pause, unpause, stop, start, down) names the compose
+project only. Compose finds the containers, networks and volumes by label, so
+none of these commands needs the compose file.
 
 ### Attach a terminal
 
@@ -335,9 +349,11 @@ The proxy chooses the target from the `Host` header. The host name uses this for
 - `<shortId>` identifies the session. It is the session ID with no dashes, cut to
   12 characters.
 
-The proxy tries HTTP first for a new target. If the target speaks HTTPS, the proxy
-detects the error and changes to HTTPS. It remembers this choice for the next
-request to the same target.
+The proxy decides between HTTP and HTTPS on the first request to a target. It
+attempts a TLS handshake: a completed handshake means HTTPS, and anything else
+means HTTP. It remembers the answer until the session's ports can change. A
+plain-HTTP service that ignores the handshake costs that first request one
+second.
 
 Two environment variables control the proxy:
 
@@ -403,8 +419,8 @@ unsaved work.
 
 The compose editor lints in the browser as the author types, with the backend's
 own rule module imported through the `@shared` alias. Only the YAML parsing is
-duplicated, because the server's parser reads the filesystem; the byte, alias and
-node limits are copied with it, so a bomb cannot expand inside the tab. The
+duplicated, because the server's parser reads the filesystem. Both sides use the
+same parser with its alias limit, so a bomb cannot expand inside the tab. The
 server lints again on save and its answer is the one that counts.
 
 ### Document history
@@ -447,30 +463,23 @@ The `tutorial` row holds three counters, not one: `config_rev`, `compose_rev`,
 and `pages_rev`. Each page holds its own `rev`. So a compose edit does not
 conflict with a correction to page 2.
 
-### The compose mirror
+### Where the compose text lives
 
-The database holds the authoritative compose text. Docker reads a file. So each
-compose save also writes `content/<slug>/container/docker-compose.yml`.
+The database holds the compose text of a tutorial that was written or imported
+in the browser. There is no copy of it on disk: a launch passes the text to
+`docker compose` on standard input. A `docker-compose.yml` that remains in
+`content/<slug>/container/` after an import is not read again.
 
-The `compose_mirror_hash` column holds the SHA-256 of the bytes last written.
-This tells "the file on disk is the one we wrote" apart from "somebody changed
-the file". A launch compares the file against the row. It refuses to start when
-the file is missing, when it is older than the saved text, or when it was
-changed outside the app. The terminals would attach to containers that the
-database cannot describe.
-
-A launch never repairs the file. It reports and stops. A launch that rewrote an
-operator's compose file would be the worse failure.
-
-A failed mirror write does not roll back the database save. The author keeps
-their work. The `compose_mirror_error` column records the failure, and a
-non-empty value blocks publication.
+A tutorial with no database row launches from its `docker-compose.yml`.
 
 ### In-memory state
 
 The backend keeps a runtime object for each live session. This object holds the
-container map, the port cache, the reference count, and the current state. The
-backend rebuilds this object from the `live_session` row on start.
+container map, the terminal settings of each service, the port cache, the
+reference count, and the current state. On start, the backend rebuilds this
+object from the `live_session` row and from the containers that Docker reports.
+The shell, the user and the start directory of a terminal come from the
+container labels, so they are not stored.
 
 ### Activity events
 
@@ -485,7 +494,10 @@ The server creates the admin account. On start, if no admin can sign in, it
 creates the account `admin@demoer.local` (or `ADMIN_EMAIL`, if set) and logs a one-time link to
 `/set-password`. The link carries a better-auth reset-password token. The commands
 `demoer create-admin` and `demoer reset-link` issue the same kind of link. An
-account that registers is a normal user, and an admin must approve it.
+account that registers is a normal user. It is created banned, with the reason
+"Pending administrator approval", and registration does not sign it in. An
+admin enables it on the users page, which marks these accounts as awaiting
+approval.
 
 An admin or a teacher creates a class. A student joins a class with an invite code.
 The student receives a temporary display name for the class. The name is valid for
@@ -507,7 +519,8 @@ A tutorial comes from one of two places: a row in the database, or a directory
 below `content/`. The database wins. The backend reads the row for a slug first,
 and reads the directory only when there is no row.
 
-The slug uses letters, digits, hyphens, and underscores only. The `content/`
+The slug uses lowercase letters, digits, hyphens, and underscores only, and is
+at most 64 characters. A directory whose name breaks this rule is ignored. The `content/`
 directory is not tracked in git.
 
 ### On disk
@@ -555,6 +568,9 @@ The primary service is the default terminal tab. The `primary` field in
 `config.yml` names it. The backend uses the first terminal service when the field
 is absent.
 
+A label may use the map form or the list form of `labels:`. The backend reads
+labels from the running containers, not from the compose text.
+
 The backend does not examine the compose file at launch. It starts what the file
 contains. The compose editor does examine it, but that check happens at save
 time, and an author may accept an error and save anyway. A file that reached
@@ -574,8 +590,7 @@ as tutorial assets.
 ### In the database
 
 An author writes a tutorial in the browser at `/authoring`. The pages, the
-settings, the images, and the compose text go into the database. Only the
-compose text also goes to disk, as the mirror above describes.
+settings, the images, and the compose text go into the database.
 
 The build context stays on disk. `Dockerfile`s, `.env`, scripts, and seed data
 below `content/<slug>/container/` are never copied into the database, and the
@@ -616,7 +631,7 @@ Environment variables configure the backend:
 | `SESSION_STOP_TIMEOUT_MINUTES` | The idle time before a stop. The default is 0 (off). |
 | `MAX_SESSIONS_PER_USER` | The maximum live sessions for one account. The default is 5. |
 | `TRUSTED_PROXY_HOPS` | The number of reverse proxies in front of the backend. The default is 1. |
-| `TRUSTED_PROXY_ADDRS` | The addresses of reverse proxies that are not local or private. Empty by default. |
+| `TRUSTED_PROXY_ADDRS` | The addresses of reverse proxies on another machine. Empty by default. |
 | `ALLOW_COMPOSE_EDITING` | Set to `true` to let a teacher or an admin edit a compose file in the browser. The default is `false`. |
 | `DEMOER_AUTO_IMPORT_CONTENT` | Set to `true` to import `CONTENT_DIR` at start-up. The default is `false`. |
 | `MAX_TUTORIALS_PER_AUTHOR` | The maximum tutorials for one account. The default is 100. |
@@ -698,7 +713,9 @@ limit in a deployment that runs more than one instance. Each limit uses the clie
 address that `TRUSTED_PROXY_HOPS` selects from `X-Forwarded-For`.
 
 The backend reads `X-Forwarded-For` only when the connection comes from the local
-host, from a private network, or from an address in `TRUSTED_PROXY_ADDRS`. A
+host or from an address in `TRUSTED_PROXY_ADDRS`. A private address is not
+trusted by default: a client on the same network that reaches the backend
+directly could write the header itself. A
 caller that reaches the backend directly gets the address of its own socket. This
 keeps the default of 1 hop safe on a server that has no proxy in front: without
 this rule, such a caller selects its own rate-limit bucket with a header that it

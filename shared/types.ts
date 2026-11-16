@@ -10,8 +10,8 @@ export interface ProxyConfig { hostEnabled: boolean; hostDomain: string; backend
 
 // "stopping" is transient: containers are being torn down in the background and the row is deleted afterwards.
 export type SessionStatusValue = "creating" | "running" | "suspended" | "stopped" | "stopping"
+// `services` lists the services that have a terminal, in tab order; it is empty while the status is "creating".
 export interface SessionResponse { sessionId: string; services: string[]; primary: string; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig; status: SessionStatusValue }
-export interface SessionInfoResponse { services: string[]; primary: string; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig; status: SessionStatusValue }
 export interface MineSessionResponse { id: string; slug: string; status: SessionStatusValue; exposedPorts: ExposedPort[]; proxyConfig: ProxyConfig }
 
 /** A WebSocket close code. Deliberately not 1011: 1011 tells the client to retry, and retrying cannot help here, so the client stops and shows the close reason. */

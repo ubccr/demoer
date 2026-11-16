@@ -1,5 +1,6 @@
 import { createAuthClient } from "better-auth/react"
 import { anonymousClient, adminClient } from "better-auth/client/plugins"
+import { canTeach, isAdmin, isStudent } from "@shared/roles"
 import { ac, roles } from "./permissions"
 import { clearStoredActiveSession } from "./session-context"
 
@@ -21,19 +22,9 @@ export const signOut: typeof baseSignOut = (...args) => {
 export type SessionData = typeof authClient.$Infer.Session
 export type SessionUser = SessionData["user"]
 
-type MaybeUser = Pick<SessionUser, "role" | "isAnonymous"> | null | undefined
+export { canTeach, isAdmin, isStudent }
 
-export function canTeach(user: MaybeUser): boolean {
-  return user?.role === "admin" || user?.role === "teacher"
-}
-
-export function isAdmin(user: MaybeUser): boolean {
-  return user?.role === "admin"
-}
-
-export function isStudent(user: MaybeUser): boolean {
-  return user?.role === "student" || user?.isAnonymous === true
-}
+type MaybeUser = Pick<SessionUser, "role"> | null | undefined
 
 export function roleLabel(user: MaybeUser): string {
   if (user?.role === "admin") return "Admin"

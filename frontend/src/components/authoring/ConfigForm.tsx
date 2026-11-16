@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { toast } from "sonner"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiPost } from "@/lib/api"
 import { isConflict, type AuthoringDetail } from "@/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,18 +39,14 @@ export function ConfigForm({
   const save = async () => {
     setBusy(true)
     try {
-      await apiFetch(`/authoring/tutorials/${slug}/config`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await apiPost(`/authoring/tutorials/${slug}/config`, {
           rev: detail.configRev,
           title,
           description,
           difficulty,
           tags,
           primary,
-        }),
-      })
+        })
       toast.success("Settings saved")
       onSaved()
     } catch (err) {

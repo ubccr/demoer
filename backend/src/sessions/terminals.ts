@@ -2,6 +2,7 @@ import type { Duplex } from "node:stream"
 import type { WSContext } from "hono/ws"
 import { execSession } from "./docker.js"
 import { wsLog as log } from "../debug.js"
+import { createTopic } from "../topic.js"
 
 // The server owns each exec, not the browser: a Docker exec cannot be re-attached once its stream closes, and closing the stream does not kill the process.
 
@@ -35,25 +36,9 @@ const spawnsBySession = new Map<string, number>()
 const keyOf = (sessionId: string, termId: string): string => `${sessionId}:${termId}`
 
 // Carries only the sessionId: resolving the owner needs sessions.ts, which already imports this module.
-type TerminalEventListener = (sessionId: string) => void
-const terminalListeners = new Set<TerminalEventListener>()
+export const terminalEvents = createTopic<string>("terminals")
 
-export function subscribeTerminalEvents(fn: TerminalEventListener): () => void {
-  terminalListeners.add(fn)
-  return () => terminalListeners.delete(fn)
-}
-
-function emitTerminalChange(sessionId: string): void {
-  for (const fn of terminalListeners) {
-    try {
-      fn(sessionId)
-    } catch (err) {
-      log.error({ err, sessionId }, "terminal event listener threw")
-    }
-  }
-}
-
-export function countTerminals(sessionId: string): number {
+function countTerminals(sessionId: string): number {
   let n = 0
   for (const t of terminals.values()) if (t.sessionId === sessionId) n++
   return n
@@ -65,10 +50,6 @@ export function listTerminals(sessionId: string): { termId: string; service: str
     if (t.sessionId === sessionId && !t.ended) out.push({ termId: t.termId, service: t.service })
   }
   return out
-}
-
-export function getTerminal(sessionId: string, termId: string): LiveTerminal | undefined {
-  return terminals.get(keyOf(sessionId, termId))
 }
 
 interface CreateOpts {
@@ -123,7 +104,7 @@ export async function getOrCreateTerminal(opts: CreateOpts): Promise<LiveTermina
     { sessionId: opts.sessionId, termId: opts.termId, service: opts.service },
     "terminal created",
   )
-  emitTerminalChange(opts.sessionId)
+  terminalEvents.emit(opts.sessionId)
   return term
 }
 
@@ -178,7 +159,7 @@ function finish(term: LiveTerminal, reason: string): void {
     }
   }
   term.clients.clear()
-  emitTerminalChange(term.sessionId)
+  terminalEvents.emit(term.sessionId)
 }
 
 // Replays the whole ring. A client-tracked byte offset desynced silently in both directions (backend restart, or an offset older than the ring), losing or duplicating output.

@@ -32,3 +32,12 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
   return res.json()
 }
+
+/** A JSON POST. With no body it sends `{}`, which every route accepts. */
+export function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
+  return apiFetch<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}

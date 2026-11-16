@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiFetch, apiPost } from "@/lib/api"
 import { fetchSession, canTeach } from "@/lib/auth"
 import type { AuthoringLibrary, AuthoringSummary } from "@/types"
 import { Card, CardContent } from "@/components/ui/card"
@@ -23,7 +23,6 @@ import {
   ImageIcon,
   HardDriveIcon,
   DownloadIcon,
-  AlertTriangleIcon,
 } from "lucide-react"
 
 export const Route = createFileRoute("/authoring/")({
@@ -58,7 +57,7 @@ function AuthoringLibraryPage() {
 
   const importFromDisk = async (slug: string) => {
     try {
-      await apiFetch(`/authoring/tutorials/${slug}/import`, { method: "POST" })
+      await apiPost(`/authoring/tutorials/${slug}/import`)
       toast.success(`Imported ${slug}`)
       await refresh()
       navigate({ to: "/authoring/$slug", params: { slug } })
@@ -128,12 +127,6 @@ function TutorialRow({ t, onImport }: { t: AuthoringSummary; onImport: () => voi
             On disk
           </Badge>
         )}
-        {t.mirrorError && (
-          <Badge variant="destructive">
-            <AlertTriangleIcon className="size-3" />
-            Not saved to disk
-          </Badge>
-        )}
       </div>
       <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
         <span className="font-mono">{t.slug}</span>
@@ -197,10 +190,7 @@ function NewTutorialDialog({ onCreated }: { onCreated: (slug: string) => void })
     }
     setBusy(true)
     try {
-      await apiFetch("/authoring/tutorials", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: effectiveSlug, title: title.trim() }),
+      await apiPost("/authoring/tutorials", { slug: effectiveSlug, title: title.trim(),
       })
       toast.success("Tutorial created")
       onCreated(effectiveSlug)

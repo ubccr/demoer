@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm"
+import { and, count, desc, eq, gt, inArray, isNull, lte } from "drizzle-orm"
 import { db, schema } from "./db/index.js"
 import { auth } from "./auth.js"
 import { generateInviteCode, generateStudentName } from "./usernames.js"
@@ -12,6 +12,8 @@ const { classroom, enrollment, user, session, tutorialSession } = schema
 const rawMaxDuration = process.env.CLASS_MAX_DURATION_MINUTES
 const MAX_DURATION_MIN =
   rawMaxDuration === undefined || rawMaxDuration === "" ? 24 * 60 : Number(rawMaxDuration)
+
+export type ClassRow = typeof classroom.$inferSelect
 
 export interface CreateClassInput {
   teacherId: string
@@ -30,32 +32,26 @@ export async function createClass(input: CreateClassInput) {
   const duration = MAX_DURATION_MIN > 0 ? Math.min(requested, MAX_DURATION_MIN) : requested
   const expiresAt = new Date(Date.now() + duration * 60_000)
 
-  // Retry on collision, then fail loudly instead of surfacing an opaque unique-constraint error.
-  let inviteCode: string | null = null
-  for (let i = 0; i < 5 && !inviteCode; i++) {
-    const candidate = generateInviteCode()
-    const clash = await db
-      .select({ id: classroom.id })
-      .from(classroom)
-      .where(eq(classroom.inviteCode, candidate))
-      .limit(1)
-    if (clash.length === 0) inviteCode = candidate
+  // The unique index on invite_code decides a collision: onConflictDoNothing returns no row, and the next attempt draws a new code.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const [row] = await db
+      .insert(classroom)
+      .values({
+        name: input.name.trim() || "Untitled class",
+        teacherId: input.teacherId,
+        inviteCode: generateInviteCode(),
+        tutorialSlugs: slugs,
+        status: "active",
+        expiresAt,
+      })
+      .onConflictDoNothing({ target: classroom.inviteCode })
+      .returning()
+    if (row) {
+      log.info({ classId: row.id, inviteCode: row.inviteCode, slugs }, "class created")
+      return row
+    }
   }
-  if (!inviteCode) throw new Error("could not allocate a unique invite code")
-
-  const id = crypto.randomUUID()
-  await db.insert(classroom).values({
-    id,
-    name: input.name.trim() || "Untitled class",
-    teacherId: input.teacherId,
-    inviteCode,
-    tutorialSlugs: slugs,
-    status: "active",
-    expiresAt,
-  })
-  const [row] = await db.select().from(classroom).where(eq(classroom.id, id))
-  log.info({ classId: id, inviteCode, slugs }, "class created")
-  return row
+  throw new Error("could not allocate a unique invite code")
 }
 
 export async function teacherOwnsClass(classId: string, teacherId: string): Promise<boolean> {
@@ -68,7 +64,7 @@ export async function teacherOwnsClass(classId: string, teacherId: string): Prom
 }
 
 // `anyOwner` (admins) skips the teacher-ownership filter so any class matches.
-export async function getOwnedClass(classId: string, teacherId: string, anyOwner = false) {
+export async function getOwnedClass(classId: string, teacherId: string, anyOwner = false): Promise<ClassRow | null> {
   const [cls] = await db
     .select()
     .from(classroom)
@@ -88,8 +84,9 @@ export async function listClassesForTeacher(teacherId: string, all = false) {
   const counts = await db
     .select({ classId: enrollment.classId, n: count() })
     .from(enrollment)
+    .where(inArray(enrollment.classId, rows.map((r) => r.cls.id)))
     .groupBy(enrollment.classId)
-  const countMap = new Map(counts.map((c) => [c.classId, Number(c.n)]))
+  const countMap = new Map(counts.map((c) => [c.classId, c.n]))
 
   return rows.map((r) => ({
     ...r.cls,
@@ -98,13 +95,8 @@ export async function listClassesForTeacher(teacherId: string, all = false) {
   }))
 }
 
-export async function getClassDetail(classId: string, teacherId: string, anyOwner = false) {
-  const [cls] = await db
-    .select()
-    .from(classroom)
-    .where(anyOwner ? eq(classroom.id, classId) : and(eq(classroom.id, classId), eq(classroom.teacherId, teacherId)))
-  if (!cls) return null
-
+export async function getClassDetail(cls: ClassRow) {
+  const classId = cls.id
   const roster = await db
     .select({
       userId: enrollment.userId,
@@ -201,7 +193,7 @@ export async function joinClass(code: string, headers: Headers): Promise<JoinRes
 }
 
 export interface ExtendResult {
-  class: typeof classroom.$inferSelect
+  class: ClassRow
   // True when the requested increase was capped by CLASS_MAX_DURATION_MINUTES.
   clamped: boolean
   // Minutes; 0 means uncapped.
@@ -276,22 +268,27 @@ export async function getActiveEnrollmentForUser(userId: string) {
     .select({ enrollment, class: classroom })
     .from(enrollment)
     .innerJoin(classroom, eq(enrollment.classId, classroom.id))
-    .where(and(eq(enrollment.userId, userId), eq(classroom.status, "active")))
+    .where(and(eq(enrollment.userId, userId), eq(classroom.status, "active"), gt(classroom.expiresAt, new Date())))
     .orderBy(desc(enrollment.joinedAt))
     .limit(1)
-  const row = rows[0]
-  if (!row) return null
-  if (row.class.expiresAt.getTime() <= Date.now()) return null
-  return row
+  return rows[0] ?? null
 }
 
-export async function findExpiredActiveClasses() {
-  const now = new Date()
+/** Stamps enrollment.lastSeenAt for the roster. The WHERE clause limits it to one row change a minute per student. */
+export function touchEnrollment(userId: string): void {
+  const now = Date.now()
+  db.update(enrollment)
+    .set({ lastSeenAt: new Date(now) })
+    .where(and(eq(enrollment.userId, userId), lte(enrollment.lastSeenAt, new Date(now - 60_000))))
+    .catch((err) => log.warn({ err, userId }, "updating lastSeenAt failed"))
+}
+
+export async function findExpiredActiveClasses(): Promise<string[]> {
   const rows = await db
-    .select({ id: classroom.id, expiresAt: classroom.expiresAt })
+    .select({ id: classroom.id })
     .from(classroom)
-    .where(eq(classroom.status, "active"))
-  return rows.filter((r) => r.expiresAt.getTime() <= now.getTime()).map((r) => r.id)
+    .where(and(eq(classroom.status, "active"), lte(classroom.expiresAt, new Date())))
+  return rows.map((r) => r.id)
 }
 
 async function closeOpenTutorialSessions(classId: string): Promise<void> {

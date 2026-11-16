@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import {
   Tooltip,
@@ -43,24 +43,12 @@ function stateTone(state: string): string {
 }
 
 export function SessionHealth({ sessionId }: { sessionId: string }) {
-  const [data, setData] = useState<SessionContainersResponse | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      apiFetch<SessionContainersResponse>(`/sessions/${sessionId}/containers`)
-        .then((res) => {
-          if (!cancelled) setData(res);
-        })
-        // A failed poll keeps the last known state: one dropped request is not evidence of a dropped container.
-        .catch(() => {});
-    void load();
-    const timer = setInterval(load, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [sessionId]);
+  // A failed poll keeps the last data: one dropped request is not evidence of a dropped container.
+  const { data } = useQuery({
+    queryKey: ["session-containers", sessionId],
+    queryFn: () => apiFetch<SessionContainersResponse>(`/sessions/${sessionId}/containers`),
+    refetchInterval: POLL_MS,
+  });
 
   if (!data || data.containers.length === 0) return null;
 

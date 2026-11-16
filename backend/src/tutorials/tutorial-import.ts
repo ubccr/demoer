@@ -1,10 +1,8 @@
 import fs from "fs"
-import crypto from "crypto"
 import { tutorialsLog as log } from "../debug.js"
 import {
-  assertValidSlug,
-  BadSlugError,
   getContentDir,
+  isValidSlug,
   listContentDirNames,
   listDiskPageFiles,
   readConfigFromDisk,
@@ -42,23 +40,13 @@ export interface ImportResult {
   assets: number
   skippedAssets: SkippedAsset[]
   composeBytes: number
-  composeHash: string | null
   note?: string
-}
-
-function sha256(text: string | Buffer): string {
-  return crypto.createHash("sha256").update(text).digest("hex")
 }
 
 /** Slugs present on disk with a parseable config.yml but no database row. */
 export function listUnimportedSlugs(): string[] {
   const out: string[] = []
   for (const name of listContentDirNames()) {
-    try {
-      assertValidSlug(name)
-    } catch {
-      continue
-    }
     if (!readConfigFromDisk(name)) continue
     if (getDbTutorialBySlug(name)) continue
     out.push(name)
@@ -74,16 +62,10 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
     assets: 0,
     skippedAssets: [],
     composeBytes: 0,
-    composeHash: null,
   }
 
-  try {
-    assertValidSlug(slug)
-  } catch (err) {
-    if (err instanceof BadSlugError) {
-      return { ...base, action: "skipped-invalid", note: "slug is not usable as a directory name" }
-    }
-    throw err
+  if (!isValidSlug(slug)) {
+    return { ...base, action: "skipped-invalid", note: "slug is not usable as a directory name" }
   }
 
   const config = readConfigFromDisk(slug)
@@ -97,12 +79,11 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
   }
 
   const composeText = readDiskCompose(slug) ?? ""
-  const composeHash = composeText ? sha256(composeText) : null
 
   const pages = readDiskPages(slug)
 
   // Collect assets before touching the database so a rejected file does not leave a half-imported tutorial behind.
-  const assets: { name: string; data: Buffer; contentType: string; sha256: string }[] = []
+  const assets: { name: string; data: Buffer; contentType: string }[] = []
   const skippedAssets: SkippedAsset[] = []
   for (const file of listDiskPageFiles(slug)) {
     if (file.size > MAX_IMPORT_ASSET_BYTES) {
@@ -130,7 +111,7 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
       skippedAssets.push({ name: file.name, reason: `collides with ${name}` })
       continue
     }
-    assets.push({ name, data, contentType, sha256: sha256(data) })
+    assets.push({ name, data, contentType })
   }
 
   const result: ImportResult = {
@@ -140,7 +121,6 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
     assets: assets.length,
     skippedAssets,
     composeBytes: Buffer.byteLength(composeText),
-    composeHash,
   }
 
   if (opts.dryRun) return result
@@ -156,21 +136,11 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
     tags: config.tags ?? [],
     primaryService: config.primary || "",
     composeText,
-    // The file on disk *is* the source here, so it is already in sync — record the hash without writing anything back.
-    composeMirrorHash: composeHash,
     status: opts.publish ? "published" : "draft",
   })
 
   pages.forEach((p, i) => insertPage(row.id, i + 1, p.content))
-  for (const a of assets) {
-    insertAsset({
-      tutorialId: row.id,
-      name: a.name,
-      contentType: a.contentType,
-      data: a.data,
-      sha256: a.sha256,
-    })
-  }
+  for (const a of assets) insertAsset({ tutorialId: row.id, ...a })
 
   return result
 }
@@ -189,7 +159,6 @@ export function importContent(opts: ImportOptions = {}): ImportResult[] {
         assets: 0,
         skippedAssets: [],
         composeBytes: 0,
-        composeHash: null,
         note: (err as Error).message,
       }
     }

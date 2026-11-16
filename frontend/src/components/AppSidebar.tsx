@@ -1,5 +1,5 @@
 import { Link, useMatches, useNavigate } from "@tanstack/react-router";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiPost } from "@/lib/api";
 import { useActiveSession } from "@/lib/session-context";
 import {
   authClient,
@@ -10,7 +10,9 @@ import {
   signOut,
 } from "@/lib/auth";
 import type { TutorialMeta, ActiveSessionSummary } from "@/types";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { subscribeSessionEvents } from "@/lib/session-events";
 import {
   Sidebar,
   SidebarHeader,
@@ -201,7 +203,6 @@ function ActiveSessionItem({
 }
 
 export function AppSidebar() {
-  const [tutorials, setTutorials] = useState<TutorialMeta[]>([]);
   const matches = useMatches();
   const lastMatch = matches[matches.length - 1];
   const currentPath = lastMatch?.fullPath ?? "";
@@ -209,10 +210,7 @@ export function AppSidebar() {
     lastMatch && "params" in lastMatch
       ? (lastMatch.params as Record<string, string>)
       : undefined;
-  const { activeSession, setActiveSession } = useActiveSession();
-  const [activeSessions, setActiveSessions] = useState<ActiveSessionSummary[]>(
-    [],
-  );
+  const { setActiveSession } = useActiveSession();
   const { toggleSidebar, state, isMobile } = useSidebar();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
@@ -230,46 +228,33 @@ export function AppSidebar() {
     setTourOpen(true);
   }, [user?.id]);
 
-  useEffect(() => {
-    apiFetch<TutorialMeta[]>("/tutorials")
-      .then(setTutorials)
-      .catch(() => {
-        /* non-critical — homepage loader handles error case */
-      });
-  }, [session?.user?.id]);
+  const queryClient = useQueryClient();
+  const userId = session?.user?.id;
+  // Only for the titles of running sessions; the tutorial list page has its own loader.
+  const { data: tutorials = [] } = useQuery({
+    queryKey: ["tutorials", userId],
+    queryFn: () => apiFetch<TutorialMeta[]>("/tutorials"),
+    enabled: !!userId,
+  });
+  const { data: activeSessions = [] } = useQuery({
+    queryKey: ["sessions", "mine", userId],
+    queryFn: () => apiFetch<ActiveSessionSummary[]>("/sessions/mine"),
+    enabled: !!userId,
+  });
 
-  // Refetched on navigation and whenever a tutorial is launched.
-  const refreshActiveSessions = useCallback(() => {
-    apiFetch<ActiveSessionSummary[]>("/sessions/mine")
-      .then(setActiveSessions)
-      .catch((e) => {
-        console.error("error in refreshActiveSessions", e);
-      });
-  }, []);
+  // The stream reports every change to the list, including an idle suspend and a teardown from another tab, so nothing polls.
   useEffect(() => {
-    refreshActiveSessions();
-  }, [
-    refreshActiveSessions,
-    currentPath,
-    activeSession?.sessionId,
-    session?.user?.id,
-  ]);
-
-  // SSE, so status transitions and external teardowns show without polling.
-  useEffect(() => {
-    if (!session?.user?.id) return;
-    const es = new EventSource("/api/sessions/events", {
-      withCredentials: true,
+    if (!userId) return;
+    return subscribeSessionEvents("sessions", () => {
+      void queryClient.invalidateQueries({ queryKey: ["sessions", "mine"] });
     });
-    es.addEventListener("sessions", () => refreshActiveSessions());
-    return () => es.close();
-  }, [refreshActiveSessions, session?.user?.id]);
+  }, [userId, queryClient]);
 
   const logout = () => {
     setActiveSession(null);
     // A student's anonymous account is unreachable after sign-out, so tear down their containers first. Registered users keep theirs (resumed on login).
     const cleanup = isStudent(user)
-      ? apiFetch("/sessions/mine/teardown", { method: "POST" }).catch(() => {})
+      ? apiPost("/sessions/mine/teardown").catch(() => {})
       : Promise.resolve();
     cleanup.finally(() => signOut().finally(() => navigate({ to: "/login" })));
   };

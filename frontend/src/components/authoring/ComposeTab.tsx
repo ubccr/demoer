@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { Extension } from "@codemirror/state"
 import type { LintFinding } from "@shared/compose-lint"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiFetch, apiPost } from "@/lib/api"
 import { lintComposeText } from "@/lib/compose-live-lint"
 import { isLintBlock, type ComposeDoc } from "@/types"
 import { CodeMirrorEditor } from "./CodeMirrorEditor"
@@ -18,7 +18,7 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from "@/components/ui/resizable"
-import { AlertTriangleIcon, LockIcon, UsersIcon } from "lucide-react"
+import { LockIcon, UsersIcon } from "lucide-react"
 
 export function ComposeTab({ slug }: { slug: string }) {
   const [doc, setDoc] = useState<ComposeDoc | null>(null)
@@ -89,21 +89,10 @@ function LoadedComposeTab({
       const acknowledge = acknowledgeRef.current
       acknowledgeRef.current = null
       try {
-        const res = await apiFetch<{ rev: number; lint: typeof doc.lint; mirror: { ok: boolean; error?: string }; unpublished: boolean }>(
-          `/authoring/tutorials/${slug}/compose`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(acknowledge ? { rev, text, acknowledge } : { rev, text }),
-          },
-        )
+        const res = await apiPost<{ rev: number; lint: typeof doc.lint }>(`/authoring/tutorials/${slug}/compose`, acknowledge ? { rev, text, acknowledge } : { rev, text })
         setLint(res.lint)
         setBlocked(null)
-        if (!res.mirror.ok) {
-          toast.error(
-            `Saved, but could not be written to disk (${res.mirror.error}). ${res.unpublished ? "The tutorial has been unpublished." : ""}`,
-          )
-        } else if (acknowledge) {
+        if (acknowledge) {
           toast.warning("Saved with unresolved problems. This tutorial cannot be published.")
         } else {
           toast.success("Compose file saved")
@@ -159,23 +148,6 @@ function LoadedComposeTab({
     void binding.save({ force: true })
   }
 
-  const adoptDisk = async () => {
-    try {
-      const res = await apiFetch<{ rev: number }>(
-        `/authoring/tutorials/${slug}/compose/adopt-disk`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ rev: binding.rev }),
-        },
-      )
-      toast.success(`Loaded the version from disk (revision ${res.rev})`)
-      await reload()
-    } catch {
-      toast.error("Could not load the version from disk")
-    }
-  }
-
   const blocking = lint.filter((f) => f.severity === "error")
   // Warnings do not stop a save; they stop publication.
   const warnings = lint.filter((f) => f.severity === "warning")
@@ -195,40 +167,6 @@ function LoadedComposeTab({
               A compose file decides what runs on the host, so changing it is equivalent to
               administering the machine.{" "}
               {!doc.composeEditingEnabled && "An operator enables it with ALLOW_COMPOSE_EDITING=true."}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {doc.mirrorError && (
-          <Alert variant="destructive">
-            <AlertTriangleIcon className="size-4" />
-            <AlertTitle>Not written to disk</AlertTitle>
-            <AlertDescription>
-              {doc.mirrorError}. Tutorials start from the file on disk, so this cannot be
-              published until the write succeeds.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {(doc.disk.state === "drift" || doc.disk.state === "stale") && (
-          <Alert>
-            <AlertTriangleIcon className="size-4" />
-            <AlertTitle>
-              {doc.disk.state === "drift"
-                ? "The file on disk was changed outside the app"
-                : "The file on disk is older than this version"}
-            </AlertTitle>
-            <AlertDescription className="space-y-2">
-              <p>
-                Tutorials start from the file on disk. Save to overwrite it — the previous
-                contents are kept as a .bak file — or load the version from disk into the
-                editor.
-              </p>
-              {doc.editable && (
-                <Button variant="outline" size="sm" onClick={adoptDisk}>
-                  Load the version from disk
-                </Button>
-              )}
             </AlertDescription>
           </Alert>
         )}

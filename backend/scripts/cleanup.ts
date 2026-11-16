@@ -1,6 +1,6 @@
 // Run while the backend is stopped, or restart it afterwards so its in-memory session map is rebuilt.
 import { db, schema } from "../src/db/index.js"
-import { listDemoerSessionIds, removeDemoerProject } from "../src/sessions/docker.js"
+import { composeDown, listDemoerSessionIds } from "../src/sessions/docker.js"
 
 const { liveSession } = schema
 
@@ -19,7 +19,7 @@ async function wipeContainers(): Promise<void> {
   let ok = 0
   for (const id of ids) {
     try {
-      await removeDemoerProject(id)
+      await composeDown(id)
       ok++
       console.log(`  ✓ demoer-${id}`)
     } catch (err) {

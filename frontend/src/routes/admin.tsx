@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { fetchSession, isAdmin, authClient } from "@/lib/auth"
 import type { AppRole } from "@/lib/auth"
 import type { AdminUser } from "@/types"
+import { PENDING_BAN_REASON } from "@shared/roles"
 
 // Roles an admin can assign from the UI ("student" is reserved for anonymous joins).
 const ASSIGNABLE_ROLES = ["user", "teacher", "admin"] as const
@@ -56,6 +57,7 @@ async function loadUsers(): Promise<AdminUser[]> {
     email: u.email,
     role: u.role ?? null,
     banned: u.banned ?? null,
+    banReason: u.banReason ?? null,
     createdAt: u.createdAt,
   }))
 }
@@ -90,7 +92,7 @@ function AdminPage() {
   }
 
   const setEnabled = async (id: string, enabled: boolean) => {
-    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, banned: !enabled } : u)))
+    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, banned: !enabled, banReason: null } : u)))
     const res = enabled
       ? await authClient.admin.unbanUser({ userId: id })
       : await authClient.admin.banUser({ userId: id, banReason: "Disabled by an administrator" })
@@ -163,6 +165,9 @@ function AdminPage() {
                             <span className="font-medium">
                               {u.name}
                               {isSelf && <Badge variant="secondary" className="ml-2">You</Badge>}
+                              {u.banned && u.banReason === PENDING_BAN_REASON && (
+                                <Badge variant="outline" className="ml-2">Awaiting approval</Badge>
+                              )}
                             </span>
                             <span className="text-xs text-muted-foreground">{u.email}</span>
                           </div>

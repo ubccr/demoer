@@ -1,5 +1,5 @@
 import type { App } from "../http/context.js";
-import { isAdmin } from "../auth.js";
+import { requireAdmin } from "../http/guards.js";
 import { logger } from "../debug.js";
 import { getRecentEvents } from "../events.js";
 import { getContainerLogs, getDemoerContainerInfo } from "../sessions/docker.js";
@@ -8,8 +8,7 @@ import { getStatus } from "../sessions/status.js";
 // Admin user management is provided by the better-auth admin plugin under /api/auth/admin/* (list-users, set-role, ban-user, unban-user, impersonate, …).
 
 export function registerAdminRoutes(app: App): void {
-    app.get("/api/status", async (c) => {
-        if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    app.get("/api/status", requireAdmin, async (c) => {
         try {
             return c.json(await getStatus());
         } catch (err) {
@@ -18,8 +17,7 @@ export function registerAdminRoutes(app: App): void {
         }
     });
 
-    app.get("/api/events", async (c) => {
-        if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    app.get("/api/events", requireAdmin, async (c) => {
         try {
             return c.json({ events: await getRecentEvents(), generatedAt: Date.now() });
         } catch (err) {
@@ -29,8 +27,7 @@ export function registerAdminRoutes(app: App): void {
     });
 
     // Restricted to demoer-labeled containers so it cannot read other host containers.
-    app.get("/api/containers/:id/logs", async (c) => {
-        if (!isAdmin(c.get("user"))) return c.json({ error: "forbidden" }, 403);
+    app.get("/api/containers/:id/logs", requireAdmin, async (c) => {
         const id = c.req.param("id");
         const meta = await getDemoerContainerInfo(id);
         if (!meta) return c.json({ error: "not found" }, 404);

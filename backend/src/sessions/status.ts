@@ -1,8 +1,8 @@
 import os from "node:os"
 import { inArray, eq } from "drizzle-orm"
-import { docker, sessionIdFromProject } from "./docker.js"
+import { docker, projectState, sessionIdFromProject } from "./docker.js"
 import { db, schema } from "../db/index.js"
-import { getSessionSlug, isSessionActive, getSessionOwner } from "./sessions.js"
+import { isSessionActive } from "./sessions.js"
 import { dockerLog as log } from "../debug.js"
 import type {
   ContainerStatus,
@@ -90,62 +90,34 @@ async function getContainerLiveStats(
   }
 }
 
-// Prefers tutorial_session history, which survives restarts; falls back to the in-memory store for registered users, who have no class record.
-async function enrichSessionUsers(sessions: SessionStatus[]): Promise<void> {
-  const ids = sessions.map((s) => s.sessionId)
-  if (ids.length === 0) return
-
-  const tsRows = await db
-    .select({
-      liveSessionId: schema.tutorialSession.liveSessionId,
-      userId: schema.tutorialSession.userId,
-      className: schema.classroom.name,
-    })
-    .from(schema.tutorialSession)
-    .leftJoin(schema.classroom, eq(schema.tutorialSession.classId, schema.classroom.id))
-    .where(inArray(schema.tutorialSession.liveSessionId, ids))
-
-  const tsMap = new Map<string, { userId: string; className: string | null }>()
-  for (const r of tsRows) {
-    if (r.liveSessionId) tsMap.set(r.liveSessionId, { userId: r.userId, className: r.className })
-  }
-
-  const ownerBySession = new Map<string, string>()
-  const userIds = new Set<string>()
-  for (const s of sessions) {
-    const fromHistory = tsMap.get(s.sessionId)
-    s.className = fromHistory?.className ?? null
-    const uid = fromHistory?.userId ?? getSessionOwner(s.sessionId)
-    if (uid) {
-      ownerBySession.set(s.sessionId, uid)
-      userIds.add(uid)
-    }
-  }
-  if (userIds.size === 0) return
-
-  const userRows = await db
-    .select({ id: schema.user.id, name: schema.user.name, role: schema.user.role })
-    .from(schema.user)
-    .where(inArray(schema.user.id, [...userIds]))
-  const userMap = new Map(userRows.map((u) => [u.id, u]))
-
-  for (const s of sessions) {
-    const uid = ownerBySession.get(s.sessionId)
-    s.user = uid ? userMap.get(uid) ?? null : null
-  }
-}
-
-async function enrichSessionPages(sessions: SessionStatus[]): Promise<void> {
-  const ids = sessions.map((s) => s.sessionId)
-  if (ids.length === 0) return
-
+// live_session has the owner, class and page of every session. A project with no row is left with nulls.
+async function enrichFromRows(sessions: SessionStatus[]): Promise<void> {
+  if (sessions.length === 0) return
+  const { liveSession, user, classroom } = schema
   const rows = await db
-    .select({ id: schema.liveSession.id, currentPage: schema.liveSession.currentPage })
-    .from(schema.liveSession)
-    .where(inArray(schema.liveSession.id, ids))
+    .select({
+      id: liveSession.id,
+      slug: liveSession.slug,
+      currentPage: liveSession.currentPage,
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      className: classroom.name,
+    })
+    .from(liveSession)
+    .innerJoin(user, eq(user.id, liveSession.userId))
+    .leftJoin(classroom, eq(classroom.id, liveSession.classId))
+    .where(inArray(liveSession.id, sessions.map((s) => s.sessionId)))
+  const byId = new Map(rows.map((r) => [r.id, r]))
 
-  const pageById = new Map(rows.map((r) => [r.id, r.currentPage]))
-  for (const s of sessions) s.currentPage = pageById.get(s.sessionId) ?? null
+  for (const s of sessions) {
+    const row = byId.get(s.sessionId)
+    if (!row) continue
+    s.slug = row.slug
+    s.currentPage = row.currentPage
+    s.user = { id: row.userId, name: row.userName, role: row.userRole }
+    s.className = row.className
+  }
 }
 
 export async function getStatus(): Promise<StatusResponse> {
@@ -198,10 +170,7 @@ export async function getStatus(): Promise<StatusResponse> {
   const sessions: SessionStatus[] = []
   for (const [project, list] of byProject) {
     const sessionId = sessionIdFromProject(project) ?? project
-    const running = list.some((c) => c.state === "running")
-    const paused = list.some((c) => c.state === "paused")
-    const suspended = !running && paused
-    const stopped = list.length > 0 && !running && !paused
+    const state = projectState(list)
     const createdAt = list.reduce(
       (min, c) => (c.createdAt && (min === 0 || c.createdAt < min) ? c.createdAt : min),
       0,
@@ -209,12 +178,12 @@ export async function getStatus(): Promise<StatusResponse> {
     sessions.push({
       sessionId,
       project,
-      slug: getSessionSlug(sessionId) ?? null,
+      slug: null,
       createdAt,
-      running,
+      running: state === "running",
       active: isSessionActive(sessionId),
-      suspended,
-      stopped,
+      suspended: state === "suspended",
+      stopped: state === "stopped",
       user: null,
       className: null,
       currentPage: null,
@@ -222,8 +191,7 @@ export async function getStatus(): Promise<StatusResponse> {
     })
   }
 
-  await enrichSessionUsers(sessions)
-  await enrichSessionPages(sessions)
+  await enrichFromRows(sessions)
 
   sessions.sort((a, b) => b.createdAt - a.createdAt)
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import { z } from "zod"
 import { toast } from "sonner"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiFetch, apiPost } from "@/lib/api"
 import { fetchSession, canTeach, authClient } from "@/lib/auth"
 import type { AuthoringDetail, Capabilities, MeResponse } from "@/types"
 import { PageEditor } from "@/components/authoring/PageEditor"
@@ -21,7 +21,6 @@ import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -36,7 +35,6 @@ import {
   ArrowUpIcon,
   ArrowDownIcon,
   Trash2Icon,
-  AlertTriangleIcon,
   ExternalLinkIcon,
   CircleQuestionMarkIcon,
 } from "lucide-react"
@@ -90,14 +88,7 @@ function AuthoringEditor() {
 
   const addPage = async () => {
     try {
-      const res = await apiFetch<{ page: { id: string } }>(
-        `/authoring/tutorials/${slug}/pages`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pagesRev: detail.pagesRev, afterPageId: activeId }),
-        },
-      )
+      const res = await apiPost<{ page: { id: string } }>(`/authoring/tutorials/${slug}/pages`, { pagesRev: detail.pagesRev, afterPageId: activeId })
       await reload()
       navigate({ to: ".", search: (s: Search) => ({ ...s, doc: res.page.id }) })
     } catch (err) {
@@ -112,11 +103,7 @@ function AuthoringEditor() {
     if (i < 0 || j < 0 || j >= ids.length) return
     ;[ids[i], ids[j]] = [ids[j]!, ids[i]!]
     try {
-      await apiFetch(`/authoring/tutorials/${slug}/pages/reorder`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pagesRev: detail.pagesRev, order: ids }),
-      })
+      await apiPost(`/authoring/tutorials/${slug}/pages/reorder`, { pagesRev: detail.pagesRev, order: ids })
       await reload()
     } catch (err) {
       toast.error(conflictAwareMessage(err, "Could not reorder pages"))
@@ -126,11 +113,7 @@ function AuthoringEditor() {
 
   const deletePage = async (id: string) => {
     try {
-      await apiFetch(`/authoring/tutorials/${slug}/pages/${id}/delete`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pagesRev: detail.pagesRev }),
-      })
+      await apiPost(`/authoring/tutorials/${slug}/pages/${id}/delete`, { pagesRev: detail.pagesRev })
       await reload()
     } catch (err) {
       toast.error(conflictAwareMessage(err, "Could not delete the page"))
@@ -139,11 +122,7 @@ function AuthoringEditor() {
 
   const setPublished = async (published: boolean) => {
     try {
-      await apiFetch(`/authoring/tutorials/${slug}/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rev: detail.configRev, published }),
-      })
+      await apiPost(`/authoring/tutorials/${slug}/publish`, { rev: detail.configRev, published })
       toast.success(published ? "Published" : "Moved back to draft")
       await reload()
     } catch (err) {
@@ -240,17 +219,6 @@ function AuthoringEditor() {
             />
           </div>
         </div>
-
-        {detail.mirrorError && (
-          <Alert variant="destructive" className="mt-3">
-            <AlertTriangleIcon className="size-4" />
-            <AlertTitle>Saved here, but not written to disk</AlertTitle>
-            <AlertDescription>
-              {detail.mirrorError}. Learners would start containers built from the previous
-              version, so this tutorial cannot be published until it is resolved.
-            </AlertDescription>
-          </Alert>
-        )}
       </header>
 
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
@@ -407,11 +375,7 @@ function AuthoringEditor() {
               destructive
               onConfirm={async () => {
                 try {
-                  await apiFetch(`/authoring/tutorials/${slug}/delete`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ confirmSlug: slug }),
-                  })
+                  await apiPost(`/authoring/tutorials/${slug}/delete`, { confirmSlug: slug })
                   toast.success("Tutorial deleted")
                   navigate({ to: "/authoring" })
                 } catch (err) {

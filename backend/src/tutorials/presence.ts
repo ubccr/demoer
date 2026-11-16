@@ -1,4 +1,4 @@
-import { logger } from "../debug.js"
+import { createTopic } from "../topic.js"
 
 /** In memory on purpose: a peer lives for one 45-second TTL. Per-process, so each backend instance sees only its own peers. */
 
@@ -12,12 +12,13 @@ export interface Peer {
   at: number
 }
 
-export const PEER_TTL_MS = 45_000
+const PEER_TTL_MS = 45_000
 const SWEEP_INTERVAL_MS = 15_000
 
 // slug -> userId -> Peer. One entry per user: moving between documents replaces it.
 const bySlug = new Map<string, Map<string, Peer>>()
-const listeners = new Set<(slug: string) => void>()
+/** Emits the slug whose peers changed. */
+export const presenceEvents = createTopic<string>("presence")
 
 // Hashed from the user id so a person keeps the same colour across reconnects and on other viewers' screens.
 const COLORS = [
@@ -31,16 +32,6 @@ export function colorForUser(userId: string): string {
   return COLORS[Math.abs(h) % COLORS.length]!
 }
 
-function notify(slug: string): void {
-  for (const fn of listeners) {
-    try {
-      fn(slug)
-    } catch (err) {
-      logger.error({ err }, "presence listener failed")
-    }
-  }
-}
-
 export function heartbeat(slug: string, userId: string, name: string, doc: string): void {
   let peers = bySlug.get(slug)
   if (!peers) {
@@ -50,14 +41,14 @@ export function heartbeat(slug: string, userId: string, name: string, doc: strin
   const existing = peers.get(userId)
   peers.set(userId, { userId, name, color: colorForUser(userId), doc, at: Date.now() })
   // A keep-alive on the same document is not worth a broadcast.
-  if (!existing || existing.doc !== doc) notify(slug)
+  if (!existing || existing.doc !== doc) presenceEvents.emit(slug)
 }
 
 export function leave(slug: string, userId: string): void {
   const peers = bySlug.get(slug)
   if (!peers?.delete(userId)) return
   if (peers.size === 0) bySlug.delete(slug)
-  notify(slug)
+  presenceEvents.emit(slug)
 }
 
 export function snapshot(slug: string): Record<string, Peer[]> {
@@ -72,12 +63,7 @@ export function snapshot(slug: string): Record<string, Peer[]> {
   return out
 }
 
-export function subscribePresence(fn: (slug: string) => void): () => void {
-  listeners.add(fn)
-  return () => listeners.delete(fn)
-}
-
-export function sweepPresence(): void {
+function sweepPresence(): void {
   const cutoff = Date.now() - PEER_TTL_MS
   for (const [slug, peers] of bySlug) {
     let removed = false
@@ -88,7 +74,7 @@ export function sweepPresence(): void {
       }
     }
     if (peers.size === 0) bySlug.delete(slug)
-    if (removed) notify(slug)
+    if (removed) presenceEvents.emit(slug)
   }
 }
 
@@ -96,9 +82,4 @@ export function startPresenceSweeper(): ReturnType<typeof setInterval> {
   const timer = setInterval(sweepPresence, SWEEP_INTERVAL_MS)
   timer.unref?.()
   return timer
-}
-
-/** Test seam: forget everything. */
-export function resetPresence(): void {
-  bySlug.clear()
 }

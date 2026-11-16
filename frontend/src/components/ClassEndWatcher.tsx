@@ -1,50 +1,34 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { authClient, signOut } from "@/lib/auth"
+import { authClient, isStudent, signOut } from "@/lib/auth"
 import { apiFetch } from "@/lib/api"
 import type { MeResponse } from "@/types"
 
 const POLL_MS = 12_000
 
+/** Signs a student out when their class ends or expires. */
 export function ClassEndWatcher() {
   const navigate = useNavigate()
   const { data: session } = authClient.useSession()
-  const isStudent = Boolean(session?.user?.isAnonymous)
-  const wasActive = useRef(false)
+  const { data: me } = useQuery({
+    queryKey: ["me", session?.user?.id],
+    queryFn: () => apiFetch<MeResponse>("/me"),
+    enabled: isStudent(session?.user),
+    refetchInterval: POLL_MS,
+  })
+  const ended = me !== undefined && !(me.user && me.activeClass)
 
   useEffect(() => {
-    if (!isStudent) {
-      wasActive.current = false
-      return
-    }
-    let cancelled = false
-
-    const check = async () => {
-      try {
-        const me = await apiFetch<MeResponse>("/me")
-        if (cancelled) return
-        if (me.user && me.activeClass) {
-          wasActive.current = true
-          return
-        }
-        // No active class (or signed out) — the class has ended/expired.
-        wasActive.current = false
-        await signOut().catch(() => {})
-        await authClient.getSession({ query: { disableCookieCache: true } }).catch(() => {})
-        toast.info("This class has ended")
-        navigate({ to: "/login", search: { ended: true } })
-      } catch {
-        /* transient network error — try again next tick */
-      }
-    }
-
-    const id = setInterval(check, POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [isStudent, navigate])
+    if (!ended) return
+    void (async () => {
+      await signOut().catch(() => {})
+      await authClient.getSession({ query: { disableCookieCache: true } }).catch(() => {})
+      toast.info("This class has ended")
+      navigate({ to: "/login", search: { ended: true } })
+    })()
+  }, [ended, navigate])
 
   return null
 }

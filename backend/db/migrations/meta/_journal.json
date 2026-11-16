@@ -71,6 +71,13 @@
       "when": 1785802965003,
       "tag": "0009_little_white_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1794866290604,
+      "tag": "0010_simplify_sessions_and_tutorials",
+      "breakpoints": true
     }
   ]
 }

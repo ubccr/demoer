@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, apiFetch } from "@/lib/api"
+import { ApiError, apiPost } from "@/lib/api"
 import { isConflict, type ConflictResponse } from "@/types"
 
 export interface PageDraft {
@@ -66,11 +66,7 @@ export function usePageDrafts(slug: string) {
         const draft = draftsRef.current[id]
         if (!draft?.dirty) continue
         try {
-          const res = await apiFetch<{ rev: number }>(`/authoring/tutorials/${slug}/pages/${id}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rev: draft.rev, content: draft.content, title: draft.title }),
-          })
+          const res = await apiPost<{ rev: number }>(`/authoring/tutorials/${slug}/pages/${id}`, { rev: draft.rev, content: draft.content, title: draft.title })
           saved++
           setDrafts((prev) => {
             const d = prev[id]

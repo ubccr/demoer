@@ -8,7 +8,7 @@ const TRUSTED_PROXY_HOPS = Math.max(
     Math.trunc(Number(process.env.TRUSTED_PROXY_HOPS ?? 1)) || 0,
 );
 
-// Only for a proxy on a separate, publicly addressed machine: loopback and private addresses are trusted without configuration.
+// Proxies on another machine. Loopback is always trusted; a private address is not, because a client on the same network that reaches this server directly could forge X-Forwarded-For.
 const TRUSTED_PROXY_ADDRS = new Set(
     (process.env.TRUSTED_PROXY_ADDRS ?? "")
         .split(",")
@@ -19,13 +19,7 @@ const TRUSTED_PROXY_ADDRS = new Set(
 // Node reports an IPv4 peer on a dual-stack socket as ::ffff:127.0.0.1, so normalise before matching.
 function isTrustedPeer(address: string): boolean {
     const addr = address.toLowerCase().replace(/^::ffff:/, "");
-    if (TRUSTED_PROXY_ADDRS.has(addr)) return true;
-    if (addr === "::1" || addr.startsWith("127.")) return true;
-    if (addr.startsWith("10.") || addr.startsWith("192.168.")) return true;
-    const twelve = /^172\.(\d{1,3})\./.exec(addr); // 172.16.0.0/12
-    if (twelve && Number(twelve[1]) >= 16 && Number(twelve[1]) <= 31) return true;
-    if (addr.startsWith("fc") || addr.startsWith("fd")) return true; // fc00::/7
-    return false;
+    return addr === "::1" || addr.startsWith("127.") || TRUSTED_PROXY_ADDRS.has(addr);
 }
 
 // Throttled: the trigger is a header an untrusted client controls.

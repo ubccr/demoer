@@ -62,18 +62,18 @@ function Page() {
               });
         if (res.error) {
           const msg = res.error.message || "Authentication failed";
-          // Accounts await admin approval — surface that as guidance, not a hard error.
-          if (mode === "register" && /pending|approval/i.test(msg)) {
-            setBanner({
-              tone: "success",
-              text: "Account created. An administrator must approve it before you can sign in.",
-            });
-            setMode("signin");
-          } else if (/pending|approval/i.test(msg)) {
-            setBanner({ tone: "info", text: msg });
-          } else {
-            toast.error(msg);
-          }
+          // A disabled or not-yet-approved account is guidance, not a failure.
+          if (res.error.code === "BANNED_USER") setBanner({ tone: "info", text: msg });
+          else toast.error(msg);
+          return;
+        }
+        // Registering does not sign in: the account waits for approval.
+        if (mode === "register") {
+          setBanner({
+            tone: "success",
+            text: "Account created. An administrator must approve it before you can sign in.",
+          });
+          setMode("signin");
           return;
         }
         navigate({ to: "/tutorials" });

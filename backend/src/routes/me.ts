@@ -1,5 +1,5 @@
 import type { App } from "../http/context.js";
-import { canTeach, isAdmin } from "../auth.js";
+import { canTeach, isAdmin } from "../../../shared/roles.js";
 import { getActiveEnrollmentForUser } from "../classes.js";
 import { COMPOSE_EDITING_ENABLED, LIMITS } from "./authoring.js";
 

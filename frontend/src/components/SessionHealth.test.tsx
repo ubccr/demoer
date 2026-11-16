@@ -1,8 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
-import { SessionHealth } from "./SessionHealth";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { SessionHealth as SessionHealthInner } from "./SessionHealth";
 import * as api from "@/lib/api";
 import type { SessionContainersResponse } from "@/types";
+
+// A client per render, so one test's cached response is never served to the next.
+function SessionHealth({ sessionId }: { sessionId: string }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  return (
+    <QueryClientProvider client={client}>
+      <SessionHealthInner sessionId={sessionId} />
+    </QueryClientProvider>
+  );
+}
 
 function mockContainers(res: SessionContainersResponse) {
   return vi.spyOn(api, "apiFetch").mockResolvedValue(res as never);

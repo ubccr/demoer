@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiPost } from "@/lib/api";
 import { fetchSession, isAdmin } from "@/lib/auth";
 import type { StatusResponse, SessionStatus, ContainerStatus } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -301,57 +302,33 @@ function SessionRow({
 }
 
 function StatusPage() {
-  const [data, setData] = useState<StatusResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<StatusResponse>("/status");
-      setData(res);
-      setError(null);
-    } catch {
-      setError("Failed to load status");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    timer.current = setInterval(load, REFRESH_MS);
-    return () => {
-      if (timer.current) clearInterval(timer.current);
-    };
-  }, [load]);
+  const queryClient = useQueryClient();
+  const { data, isError, isFetching: loading, refetch: load } = useQuery({
+    queryKey: ["status"],
+    queryFn: () => apiFetch<StatusResponse>("/status"),
+    refetchInterval: REFRESH_MS,
+  });
+  const error = isError ? "Failed to load status" : null;
 
   const handleDelete = useCallback(
     async (session: SessionStatus) => {
       const who = session.user?.name ?? "session";
       try {
-        await apiFetch(`/sessions/${session.sessionId}/delete`, {
-          method: "POST",
-        });
+        await apiPost(`/sessions/${session.sessionId}/delete`);
         toast.success(`Deleted ${who}'s session`);
         // Drop it from the table immediately; the next poll reconciles.
-        setData((prev) =>
-          prev
-            ? {
-                ...prev,
-                sessions: prev.sessions.filter(
-                  (s) => s.sessionId !== session.sessionId,
-                ),
-              }
-            : prev,
+        queryClient.setQueryData<StatusResponse>(["status"], (prev) =>
+          prev && {
+            ...prev,
+            sessions: prev.sessions.filter((s) => s.sessionId !== session.sessionId),
+          },
         );
       } catch {
         toast.error("Failed to delete session");
         load();
       }
     },
-    [load],
+    [load, queryClient],
   );
 
   const host = data?.host;
@@ -385,7 +362,7 @@ function StatusPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={load}
+              onClick={() => load()}
               disabled={loading}
             >
               <RefreshCwIcon

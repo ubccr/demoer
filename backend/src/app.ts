@@ -7,6 +7,8 @@ import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { isAllowedOrigin } from "./config.js";
 import { auth } from "./auth.js";
+import { touchEnrollment } from "./classes.js";
+import { isStudent } from "../../shared/roles.js";
 import { logger } from "./debug.js";
 import type { AppVariables } from "./http/context.js";
 import { clientKey } from "./http/client-key.js";
@@ -88,6 +90,7 @@ app.use("/api/*", async (c, next) => {
         .catch(() => null);
     c.set("user", session?.user ?? null);
     c.set("authSession", session?.session ?? null);
+    if (isStudent(session?.user)) touchEnrollment(session!.user.id);
     await next();
 });
 
