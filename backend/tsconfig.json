@@ -12,6 +12,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "scripts", "test", "drizzle.config.ts"],
+  "include": ["src", "scripts", "test", "e2e", "*.config.ts"],
   "exclude": ["node_modules"]
 }

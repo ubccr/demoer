@@ -294,6 +294,24 @@ The backend resolves `frontend/dist` relative to itself; set
 `FRONTEND_DIST=/path/to/dist` to point elsewhere. The image build
 (`docker build -t demoer .`) does all of this for you.
 
+### Tests
+
+```sh
+pnpm --dir backend test       # store, routes and helpers, on an in-memory database
+pnpm --dir frontend test      # components and hooks
+pnpm --dir backend test:e2e   # the real server against Docker; about five minutes
+```
+
+The end-to-end suite starts the server on a temporary database and launches the
+tutorials in `backend/e2e/fixtures`. It covers terminals, the reverse proxy,
+restarts and the idle sweep.
+
+> [!WARNING]
+> Do not run `test:e2e` on a host with real demoer sessions. On start, the server
+> removes every `demoer-<uuid>` compose project it has no record of, and the
+> server under test has none. The suite checks for such projects and refuses to
+> start when it finds any.
+
 ### Adding shadcn components
 
 ```sh

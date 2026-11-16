@@ -19,6 +19,17 @@ jobs:
       - run: pnpm --dir frontend typecheck
       - run: pnpm --dir frontend test
 
+  # Starts the real server and drives it against the runner's Docker daemon. Not in the pnpm container above, which has no Docker.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: backend/package.json
+      - run: pnpm --dir backend install --frozen-lockfile
+      - run: pnpm --dir backend test:e2e
+
   image:
     runs-on: ubuntu-latest
     steps:

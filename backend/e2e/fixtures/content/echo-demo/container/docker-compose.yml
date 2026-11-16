@@ -1,0 +1,11 @@
+services:
+  echo:
+    build: .
+    # A fixed name, or every session would build and keep its own image.
+    image: demoer-e2e-echo
+    tty: true
+    stdin_open: true
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1::8080"
+      - "127.0.0.1::8443"

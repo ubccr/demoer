@@ -15,7 +15,8 @@
     "cleanup:db": "tsx --env-file=../.env scripts/cleanup.ts --db",
     "auth:generate": "npx @better-auth/cli@latest generate --config src/auth.ts -y",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.17",
@@ -37,11 +38,13 @@
     "@types/dockerode": "^4.0.1",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.5.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.1",
     "tsx": "^4.19.0",
     "typescript": "^5.7.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "ws": "^8.23.0"
   },
   "packageManager": "pnpm@12.21.0",
   "engines": {

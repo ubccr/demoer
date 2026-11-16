@@ -151,7 +151,8 @@ demoer/
 |   |       +-- migrate.ts    Applies migrations (`pnpm db:migrate`)
 |   +-- db/migrations/        SQL migrations
 |   +-- scripts/cleanup.ts    Removes leftover session containers and rows
-|   +-- test/                 Vitest tests
+|   +-- test/                 Vitest tests on an in-memory database
+|   +-- e2e/                  Tests that run the server against Docker
 +-- shared/                   Imported by both the backend and the frontend
 |   +-- compose-lint.ts       Compose safety rules
 |   +-- roles.ts              Role checks
