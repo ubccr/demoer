@@ -310,6 +310,50 @@ describe("a tutorial written in the browser", () => {
     expect(t.output).toContain("now-in-/var")
   })
 
+  it("lints what compose resolves, not what the author typed", async () => {
+    await admin.post("/api/authoring/tutorials", { slug: "sneaky", title: "Sneaky" })
+    const text = [
+      "services:",
+      "  shell:",
+      "    image: alpine:${TAG:-latest}",
+      '    privileged: "true"',
+      '    network_mode: "${NETNS:-host}"',
+      '    cap_add: ["${CAP:-ALL}"]',
+      "    devices: [/dev/null:/dev/sneaky]",
+      "    volumes:",
+      "      - ${HOME}:/home-on-host",
+      "      - root:/root-on-host",
+      "      - ./seed:/seed:ro",
+      "    secrets: [shadow]",
+      "volumes:",
+      "  root:",
+      "    driver_opts: { type: none, o: bind, device: / }",
+      "secrets:",
+      "  shadow:",
+      "    file: /etc/shadow",
+      "",
+    ].join("\n")
+    const saved = await admin.post("/api/authoring/tutorials/sneaky/compose", { rev: 1, text })
+    expect(saved.status).toBe(422)
+    const found = (saved.json.lint as { id: string; path: string }[]).map((f) => `${f.id} ${f.path}`)
+    expect(found).toEqual(
+      expect.arrayContaining([
+        "privileged services.shell.privileged",
+        "host-namespace services.shell.network_mode",
+        "cap-add-all services.shell.cap_add",
+        "host-device services.shell.devices",
+        "host-path-mount services.shell.volumes[0]",
+        "host-path-mount volumes.root",
+        "host-path-mount secrets.shadow",
+        "unpinned-image services.shell.image",
+      ]),
+    )
+    expect(found).not.toContain("host-path-mount services.shell.volumes[2]")
+
+    const invalid = await admin.post("/api/authoring/tutorials/sneaky/compose", { rev: 1, text: "services:\n  shell:\n    imagee: alpine:3.21\n" })
+    expect(invalid.json.blocking).toMatchObject([{ id: "invalid-compose" }])
+  })
+
   it("fails the launch, and removes the session, when no service has a terminal", async () => {
     await admin.post("/api/authoring/tutorials", { slug: "no-terminal", title: "No terminal" })
     const text = "services:\n  quiet:\n    image: alpine:3.21\n    command: sleep 3600\n    labels:\n      demoer.exec: \"false\"\n"

@@ -6,6 +6,7 @@ import { sseStream } from "../http/sse.js"
 import { json } from "../http/guards.js"
 import { heartbeat, leave, presenceEvents, snapshot } from "../tutorials/presence.js"
 import { canTeach, isAdmin } from "../../../shared/roles.js"
+import { ASSET_LIMITS } from "../../../shared/types.js"
 import type { AuthUser } from "../auth.js"
 import type { App, AppVariables } from "../http/context.js"
 import { recordEvent } from "../events.js"
@@ -16,7 +17,6 @@ import {
   isValidSlug,
   listBuildContext,
   listDiskTutorials,
-  parseYamlSafely,
   readConfigFromDisk,
 } from "../tutorials/tutorials.js"
 import {
@@ -51,7 +51,8 @@ import {
   type TutorialPageRow,
   type TutorialRow,
 } from "../tutorials/tutorial-store.js"
-import { lintCompose, type LintFinding } from "../../../shared/compose-lint.js"
+import { lintComposeText } from "../tutorials/compose-lint.js"
+import { configFields } from "../tutorials/config-schema.js"
 import { sniffAssetType, sanitizeAssetName } from "../tutorials/asset-types.js"
 import { importContent } from "../tutorials/tutorial-import.js"
 import { findUserSessionForSlug, countLiveSessionsForSlug } from "../sessions/sessions.js"
@@ -62,9 +63,9 @@ export const COMPOSE_EDITING_ENABLED = process.env.ALLOW_COMPOSE_EDITING === "tr
 export const LIMITS = {
   maxPageBytes: 512 * 1024,
   maxComposeBytes: 256 * 1024,
-  maxAssetBytes: 2 * 1024 * 1024,
-  maxAssetsPerTutorial: 20,
-  maxAssetBytesPerTutorial: 20 * 1024 * 1024,
+  maxAssetBytes: ASSET_LIMITS.maxBytes,
+  maxAssetsPerTutorial: ASSET_LIMITS.maxPerTutorial,
+  maxAssetBytesPerTutorial: ASSET_LIMITS.maxBytesPerTutorial,
   maxPagesPerTutorial: 200,
   maxTutorialsPerAuthor: Number(process.env.MAX_TUTORIALS_PER_AUTHOR) || 100,
 } as const
@@ -77,18 +78,6 @@ const rev = z.number().int()
 const text = (maxBytes: number, what: string) =>
   z.string().refine((s) => Buffer.byteLength(s) <= maxBytes, `${what} is too large`)
 
-const configFields = {
-  title: z.string().trim().min(1, "must be 1–200 characters").max(200, "must be 1–200 characters"),
-  description: z.string().max(2000, "must be at most 2000 characters").default(""),
-  difficulty: z.enum(["", "beginner", "intermediate", "advanced"]).default(""),
-  tags: z
-    .array(z.string().trim().max(32).regex(/^[a-z0-9][a-z0-9 _-]*$/i, "letters, digits, spaces, hyphens and underscores only"))
-    .max(12, "at most 12 tags")
-    .default([])
-    .transform((tags) => [...new Set(tags)]),
-  // Not checked against the compose services: the compose file may be mid-edit, and a launch falls back to the first service with a terminal.
-  primary: z.string().default(""),
-}
 const configSchema = z.object({ rev, ...configFields })
 const createSchema = z.object({ slug: z.string(), ...configFields, title: z.string().default("") })
 
@@ -117,13 +106,8 @@ function summarize(row: TutorialRow) {
   }
 }
 
-function lintComposeText(row: TutorialRow, composeText = row.composeText): LintFinding[] {
-  const parsed = parseYamlSafely<unknown>(composeText, { slug: row.slug })
-  if (parsed === null && composeText.trim()) {
-    return [{ id: "invalid-yaml", severity: "error", path: "", message: "The compose file is not valid YAML." }]
-  }
-  return lintCompose(parsed ?? {}, { primaryService: row.primaryService })
-}
+const lintRow = (row: TutorialRow, composeText = row.composeText) =>
+  lintComposeText(row.slug, composeText, row.primaryService)
 
 const pageOutline = (row: TutorialRow) =>
   listDbPages(row.id).map((p, i) => ({ id: p.id, position: i + 1, title: p.title, bytes: Buffer.byteLength(p.content), rev: p.rev, updatedAt: p.updatedAt?.getTime() ?? null }))
@@ -300,7 +284,7 @@ authoring.post(
   "/tutorials/:slug/publish",
   withTutorial,
   json(z.object({ rev, published: z.boolean() })),
-  (c) => {
+  async (c) => {
     const user = c.get("user")
     const row = c.get("tutorial")
     const { rev, published } = c.req.valid("json")
@@ -310,7 +294,7 @@ authoring.post(
         return c.json({ error: "Cannot publish a tutorial with no pages" }, 422)
       }
       // Publishing needs a clean lint; saving and launching do not, so authors can test unfinished work. Errors count too: an admin's acknowledgement is permission to keep working, not to ship.
-      const unresolved = lintComposeText(row).filter((f) => f.severity !== "info")
+      const unresolved = (await lintRow(row)).filter((f) => f.severity !== "info")
       if (unresolved.length > 0) {
         const errors = unresolved.filter((f) => f.severity === "error").length
         const warnings = unresolved.length - errors
@@ -338,19 +322,16 @@ authoring.post(
 
 // Reading the compose file is canTeach; writing also needs ALLOW_COMPOSE_EDITING. A lint error blocks the save unless an admin acknowledges it; a warning blocks only publication.
 
-authoring.get("/tutorials/:slug/compose", withTutorial, (c) => {
+authoring.get("/tutorials/:slug/compose", withTutorial, async (c) => {
   const user = c.get("user")
   const row = c.get("tutorial")
   return c.json({
     text: row.composeText,
     rev: row.composeRev,
-    // Two client-side rules (no-attachable-service, primary-not-attachable) need the primary service.
-    primaryService: row.primaryService,
     editable: COMPOSE_EDITING_ENABLED,
     // The server checks this again on save; here it only decides whether the UI offers the button.
     canOverrideLint: isAdmin(user) && COMPOSE_EDITING_ENABLED,
-    composeEditingEnabled: COMPOSE_EDITING_ENABLED,
-    lint: lintComposeText(row),
+    lint: await lintRow(row),
     // Listed so a ${VAR} from container/.env does not look undefined to the author.
     buildContext: listBuildContext(row.slug),
     liveSessions: countLiveSessionsForSlug(row.slug),
@@ -367,7 +348,7 @@ authoring.post(
       acknowledge: z.array(z.string()).default([]),
     }),
   ),
-  (c) => {
+  async (c) => {
     const user = c.get("user")
     const row = c.get("tutorial")
     const body = c.req.valid("json")
@@ -379,7 +360,7 @@ authoring.post(
       return c.json({ error: "Too many saves — try again shortly" }, 429)
     }
 
-    const lint = lintComposeText(row, body.text)
+    const lint = await lintRow(row, body.text)
     // Refused outright: unlike a rule finding, unparseable text is not something an admin can acknowledge.
     if (lint.some((f) => f.id === "invalid-yaml")) {
       return c.json({ error: "That is not valid YAML, or it is too large to parse safely" }, 400)

@@ -22,15 +22,13 @@ export function ConflictDialog({
   onTakeTheirs: () => void
   onDismiss: () => void
 }) {
-  const who =
-    (conflict?.current.updatedBy as { name?: string } | undefined)?.name ?? "Someone else"
   const identical = mineText === theirText
 
   return (
     <Dialog open={conflict !== null} onOpenChange={(open) => !open && onDismiss()}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>{who} edited this first</DialogTitle>
+          <DialogTitle>Someone else edited this first</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">

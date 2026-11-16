@@ -3,7 +3,6 @@ import { apiFetch } from "@/lib/api"
 import type { AuthoringPageDoc } from "@/types"
 import { MarkdownView } from "@/components/MarkdownView"
 import { CodeMirrorEditor } from "./CodeMirrorEditor"
-import { useControlledBinding } from "./editor-binding"
 import { createMarkdownLinter } from "@/lib/markdown-lint"
 import type { PageDraft } from "./usePageDrafts"
 import {
@@ -23,6 +22,7 @@ export function PageEditor({
   draft,
   onSeed,
   onEdit,
+  onSave,
   assetNames,
   pageCount,
   position,
@@ -33,6 +33,8 @@ export function PageEditor({
   draft: PageDraft | undefined
   onSeed: (pageId: string, page: { content: string; title: string; rev: number }) => void
   onEdit: (pageId: string, patch: Partial<Omit<PageDraft, "dirty">>) => void
+  /** Ctrl/Cmd-S in the editor. */
+  onSave: () => void
   assetNames: string[]
   pageCount: number
   position: number
@@ -56,7 +58,6 @@ export function PageEditor({
   }, [slug, pageId, onSeed])
 
   const onChange = useCallback((next: string) => onEdit(pageId, { content: next }), [onEdit, pageId])
-  const binding = useControlledBinding(draft?.content ?? "", onChange)
 
   const lintSources = useMemo(
     () => [createMarkdownLinter(() => ({ assetNames, pageCount }))],
@@ -106,7 +107,9 @@ export function PageEditor({
           {/* Keyed on the page so CodeMirror gets a fresh document and not the previous page's undo history. */}
           <CodeMirrorEditor
             key={pageId}
-            binding={binding}
+            value={draft.content}
+            onChange={onChange}
+            onSave={onSave}
             language="markdown"
             lintSources={lintSources}
             ariaLabel="Page content"

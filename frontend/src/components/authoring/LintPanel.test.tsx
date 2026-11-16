@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
-import type { LintFinding } from "@shared/compose-lint"
+import type { LintFinding } from "@/types"
 import { LintPanel } from "./LintPanel"
 
 vi.mock("@/components/theme-provider", () => ({

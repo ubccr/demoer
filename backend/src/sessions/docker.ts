@@ -185,6 +185,22 @@ export async function composeUp(
   }
 }
 
+/** The model compose would start: variables interpolated, `extends` and `include` merged, every short form expanded. `--no-env-resolution` because a missing `env_file` must not hide the rest of the file. The directory need not exist yet. */
+export async function composeConfig(source: ComposeSource, slug: string): Promise<unknown> {
+  try {
+    const result = await compose.execCompose("config", ["--format", "json", "--no-env-resolution"], {
+      composeOptions: ["--project-directory", source.dir],
+      configAsString: source.text,
+      log: false,
+      env: { ...process.env, DEMOER_SLUG: slug },
+    });
+    return JSON.parse(result.out);
+  } catch (err: unknown) {
+    if (err instanceof Error) throw err;
+    throw new Error(String((err as { err?: string } | null)?.err ?? "docker compose config failed").trim());
+  }
+}
+
 async function composeCommand(sessionId: string, command: string, args: string[] = []): Promise<void> {
   log.info({ sessionId }, `compose ${command}`)
   try {

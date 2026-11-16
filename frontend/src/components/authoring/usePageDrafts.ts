@@ -42,13 +42,14 @@ export function usePageDrafts(slug: string) {
       const current = prev[pageId]
       if (!current) return prev
       const next = { ...current, ...patch }
-      // Typing the original text back is not a change worth saving.
-      const dirty =
-        next.content !== current.content || next.title !== current.title
-          ? true
-          : current.dirty
-      return { ...prev, [pageId]: { ...next, dirty } }
+      const changed = next.content !== current.content || next.title !== current.title
+      return { ...prev, [pageId]: { ...next, dirty: current.dirty || changed } }
     })
+  }, [])
+
+  /** Forget a page that no longer exists, or a later save would post to it and stop there. */
+  const drop = useCallback((pageId: string) => {
+    setDrafts(({ [pageId]: _gone, ...rest }) => rest)
   }, [])
 
   const dirtyIds = Object.keys(drafts).filter((id) => drafts[id]?.dirty)
@@ -128,6 +129,7 @@ export function usePageDrafts(slug: string) {
     conflict,
     seed,
     edit,
+    drop,
     save,
     takeTheirs,
     keepMine,

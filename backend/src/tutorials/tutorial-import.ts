@@ -1,4 +1,9 @@
 import fs from "fs"
+import { parseArgs } from "node:util"
+import { z } from "zod"
+import { db } from "../db/index.js"
+import { ASSET_LIMITS } from "../../../shared/types.js"
+import { configFields } from "./config-schema.js"
 import { tutorialsLog as log } from "../debug.js"
 import {
   getContentDir,
@@ -18,8 +23,7 @@ import {
 } from "./tutorial-store.js"
 import { sniffAssetType, sanitizeAssetName } from "./asset-types.js"
 
-// Assets are copied into SQLite, so size is a real cost; anything larger belongs in the container directory.
-const MAX_IMPORT_ASSET_BYTES = 2 * 1024 * 1024
+const configSchema = z.object(configFields)
 
 export interface ImportOptions {
   slug?: string
@@ -54,28 +58,36 @@ export function listUnimportedSlugs(): string[] {
   return out
 }
 
+const emptyResult = (slug: string, action: ImportResult["action"], note: string): ImportResult => ({
+  slug,
+  action,
+  pages: 0,
+  assets: 0,
+  skippedAssets: [],
+  composeBytes: 0,
+  note,
+})
+
 function importOne(slug: string, opts: ImportOptions): ImportResult {
-  const base: ImportResult = {
-    slug,
-    action: "failed",
-    pages: 0,
-    assets: 0,
-    skippedAssets: [],
-    composeBytes: 0,
-  }
+  const invalid = (note: string) => emptyResult(slug, "skipped-invalid", note)
 
   if (!isValidSlug(slug)) {
-    return { ...base, action: "skipped-invalid", note: "slug is not usable as a directory name" }
+    return invalid("slug is not usable as a directory name")
   }
 
-  const config = readConfigFromDisk(slug)
-  if (!config) {
-    return { ...base, action: "skipped-invalid", note: "no readable config.yml" }
+  const onDisk = readConfigFromDisk(slug)
+  if (!onDisk) return invalid("no readable config.yml")
+  // The same rules as the settings form: a config.yml that the form would refuse must not reach the database, where the editor would then fail to open it.
+  const parsed = configSchema.safeParse({ ...onDisk, title: onDisk.title ?? slug })
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    return invalid(`config.yml: ${issue?.path.join(".")}: ${issue?.message}`)
   }
+  const config = parsed.data
 
   const existing = getDbTutorialBySlug(slug)
   if (existing && !opts.overwrite) {
-    return { ...base, action: "skipped-existing", note: "already in the database" }
+    return emptyResult(slug, "skipped-existing", "already in the database")
   }
 
   const composeText = readDiskCompose(slug) ?? ""
@@ -86,8 +98,9 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
   const assets: { name: string; data: Buffer; contentType: string }[] = []
   const skippedAssets: SkippedAsset[] = []
   for (const file of listDiskPageFiles(slug)) {
-    if (file.size > MAX_IMPORT_ASSET_BYTES) {
-      skippedAssets.push({ name: file.name, reason: `${(file.size / 1048576).toFixed(1)} MB exceeds the 2 MB limit` })
+    // Assets are copied into SQLite, so size is a real cost; anything larger belongs in the container directory.
+    if (file.size > ASSET_LIMITS.maxBytes) {
+      skippedAssets.push({ name: file.name, reason: `${(file.size / 1048576).toFixed(1)} MB exceeds the ${ASSET_LIMITS.maxBytes / 1048576} MB limit` })
       continue
     }
     const name = sanitizeAssetName(file.name)
@@ -115,7 +128,7 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
   }
 
   const result: ImportResult = {
-    ...base,
+    slug,
     action: existing ? "replaced" : "imported",
     pages: pages.length,
     assets: assets.length,
@@ -125,22 +138,26 @@ function importOne(slug: string, opts: ImportOptions): ImportResult {
 
   if (opts.dryRun) return result
 
-  // Replacing means dropping the old row; pages and assets follow by cascade.
-  if (existing) deleteTutorialRow(existing.id)
+  // One transaction, so a failure part-way leaves the tutorial that was there before.
+  db.transaction(() => {
+    // Replacing means dropping the old row; pages, assets and history follow by cascade. Its author and its published state are kept.
+    if (existing) deleteTutorialRow(existing.id)
 
-  const row = insertTutorial({
-    slug,
-    title: config.title || slug,
-    description: config.description || "",
-    difficulty: config.difficulty || "",
-    tags: config.tags ?? [],
-    primaryService: config.primary || "",
-    composeText,
-    status: opts.publish ? "published" : "draft",
+    const row = insertTutorial({
+      slug,
+      title: config.title,
+      description: config.description,
+      difficulty: config.difficulty,
+      tags: config.tags,
+      primaryService: config.primary,
+      composeText,
+      status: opts.publish ? "published" : (existing?.status ?? "draft"),
+      authorId: existing?.authorId,
+    })
+
+    pages.forEach((p, i) => insertPage(row.id, i + 1, p.content))
+    for (const a of assets) insertAsset({ tutorialId: row.id, ...a })
   })
-
-  pages.forEach((p, i) => insertPage(row.id, i + 1, p.content))
-  for (const a of assets) insertAsset({ tutorialId: row.id, ...a })
 
   return result
 }
@@ -152,15 +169,7 @@ export function importContent(opts: ImportOptions = {}): ImportResult[] {
       return importOne(slug, opts)
     } catch (err) {
       log.error({ err, slug }, "tutorial import failed")
-      return {
-        slug,
-        action: "failed" as const,
-        pages: 0,
-        assets: 0,
-        skippedAssets: [],
-        composeBytes: 0,
-        note: (err as Error).message,
-      }
+      return emptyResult(slug, "failed", (err as Error).message)
     }
   })
 }
@@ -197,17 +206,17 @@ export function formatImportResults(results: ImportResult[], opts: ImportOptions
   return lines.join("\n")
 }
 
+/** Throws on an unknown option, and on `--slug` with no value: read as "every tutorial", that would turn a truncated command into an overwrite of all of them. */
 export function parseImportArgs(argv: string[]): ImportOptions {
-  const opts: ImportOptions = {}
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? ""
-    if (arg === "--dry-run") opts.dryRun = true
-    else if (arg === "--overwrite") opts.overwrite = true
-    else if (arg === "--publish") opts.publish = true
-    else if (arg === "--slug") opts.slug = argv[++i]
-    else if (arg.startsWith("--slug=")) opts.slug = arg.slice("--slug=".length)
-    else throw new Error(`unknown option: ${arg}`)
-  }
-  if (opts.slug !== undefined && !opts.slug) throw new Error("--slug needs a value")
-  return opts
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      slug: { type: "string" },
+      "dry-run": { type: "boolean" },
+      overwrite: { type: "boolean" },
+      publish: { type: "boolean" },
+    },
+  })
+  if (values.slug === "") throw new Error("--slug needs a value")
+  return { slug: values.slug, dryRun: values["dry-run"], overwrite: values.overwrite, publish: values.publish }
 }

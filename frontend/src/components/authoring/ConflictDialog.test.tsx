@@ -12,7 +12,7 @@ const CONFLICT = {
   error: "conflict",
   code: "stale_revision",
   currentRev: 7,
-  current: { updatedBy: { name: "Ada" } },
+  current: {},
 } as unknown as ConflictResponse
 
 // The dialog renders through a portal, so query document.body: the container from render() matches nothing and lets a "no such element" assertion pass.
@@ -34,11 +34,6 @@ function open(props: Partial<React.ComponentProps<typeof ConflictDialog>> = {}) 
 }
 
 describe("ConflictDialog", () => {
-  it("names who saved first", () => {
-    open()
-    expect(screen.getByText("Ada edited this first")).toBeInTheDocument()
-  })
-
   it("shows their removed text and the reader's replacement", () => {
     open()
     const deleted = inDialog(".cm-deletedChunk")[0]

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import { z } from "zod"
 import { toast } from "sonner"
 import { ApiError, apiFetch, apiPost } from "@/lib/api"
 import { fetchSession, canTeach, authClient } from "@/lib/auth"
-import type { AuthoringDetail, Capabilities, MeResponse } from "@/types"
+import type { AuthoringDetail } from "@/types"
 import { PageEditor } from "@/components/authoring/PageEditor"
 import { ConfigForm } from "@/components/authoring/ConfigForm"
 import { AssetPanel } from "@/components/authoring/AssetPanel"
@@ -114,6 +114,7 @@ function AuthoringEditor() {
   const deletePage = async (id: string) => {
     try {
       await apiPost(`/authoring/tutorials/${slug}/pages/${id}/delete`, { pagesRev: detail.pagesRev })
+      drafts.drop(id)
       await reload()
     } catch (err) {
       toast.error(conflictAwareMessage(err, "Could not delete the page"))
@@ -132,17 +133,15 @@ function AuthoringEditor() {
   }
 
   const { data: session } = authClient.useSession()
-  // The server enforces the same rule; this only avoids offering something that would be refused.
-  const [capabilities, setCapabilities] = useState<Capabilities | undefined>()
   const [helpOpen, setHelpOpen] = useState(false)
-  useEffect(() => {
-    apiFetch<MeResponse>("/me").then((m) => setCapabilities(m.capabilities)).catch(() => {})
-  }, [])
+  // The compose tab stays mounted once opened, so unsaved text survives a visit to another tab.
+  const composeOpened = useRef(false)
+  if (tab === "compose") composeOpened.current = true
   // The document key mirrors the server's vocabulary: a page id when editing a page, otherwise the tab name.
   const presenceDoc = tab === "pages" && activeId ? `page:${activeId}` : tab
   const presence = usePresence(slug, presenceDoc)
 
-  const assetNames = detail.assets.map((a) => a.name)
+  const assetNames = useMemo(() => detail.assets.map((a) => a.name), [detail.assets])
 
   const drafts = usePageDrafts(slug)
   const dirtyCount = drafts.dirtyIds.length
@@ -225,9 +224,7 @@ function AuthoringEditor() {
         <TabsList className="mx-6 mt-3 w-fit shrink-0">
           <TabsTrigger value="pages">Pages</TabsTrigger>
           <TabsTrigger value="images">Images</TabsTrigger>
-          {capabilities?.composeEditingEnabled && (
-            <TabsTrigger value="compose">Container</TabsTrigger>
-          )}
+          <TabsTrigger value="compose">Container</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="details">Details</TabsTrigger>
         </TabsList>
@@ -329,6 +326,7 @@ function AuthoringEditor() {
                 draft={drafts.drafts[activeId]}
                 onSeed={drafts.seed}
                 onEdit={drafts.edit}
+                onSave={savePages}
                 assetNames={assetNames}
                 pageCount={detail.pages.length}
                 position={detail.pages.find((p) => p.id === activeId)?.position ?? 1}
@@ -343,11 +341,9 @@ function AuthoringEditor() {
           <AssetPanel slug={slug} assets={detail.assets} onChanged={reload} />
         </TabsContent>
 
-        {capabilities?.composeEditingEnabled && (
-          <TabsContent value="compose" className="mt-3 min-h-0 flex-1 overflow-hidden">
-            <ComposeTab slug={slug} />
-          </TabsContent>
-        )}
+        <TabsContent value="compose" keepMounted className="mt-3 min-h-0 flex-1 overflow-hidden">
+          {composeOpened.current && <ComposeTab slug={slug} />}
+        </TabsContent>
 
         {/* Keyed on the tutorial so switching tutorials refetches rather than showing the previous one's versions for a frame. */}
         <TabsContent value="history" className="mt-3 min-h-0 flex-1 overflow-hidden">

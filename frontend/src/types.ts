@@ -1,5 +1,5 @@
 export * from "@shared/types"
-import type { MineSessionResponse } from "@shared/types"
+import type { LintFinding, MineSessionResponse } from "@shared/types"
 
 export type ActiveSessionSummary = MineSessionResponse
 
@@ -168,14 +168,11 @@ export interface AuthoringPageDoc {
 export interface ComposeDoc {
   text: string
   rev: number
-  /** The settings' primary service; two lint rules depend on it. */
-  primaryService: string
-  /** True when the caller can teach AND the server flag is on. */
+  /** False until the operator sets ALLOW_COMPOSE_EDITING. */
   editable: boolean
   /** Admin only: save anyway when the lint reports errors. */
   canOverrideLint: boolean
-  composeEditingEnabled: boolean
-  lint: import("@shared/compose-lint").LintFinding[]
+  lint: LintFinding[]
   buildContext: { name: string; size: number; dir: boolean }[]
   liveSessions: number
 }
@@ -194,8 +191,8 @@ export interface ConflictResponse {
 export interface LintBlockResponse {
   error: string
   code: "lint_errors"
-  lint: import("@shared/compose-lint").LintFinding[]
-  blocking: import("@shared/compose-lint").LintFinding[]
+  lint: LintFinding[]
+  blocking: LintFinding[]
   /** Whether this caller may acknowledge the findings and save anyway. */
   canOverride: boolean
 }

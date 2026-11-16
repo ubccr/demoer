@@ -35,6 +35,7 @@ function Harness({ pageId, onDirty }: { pageId: string; onDirty?: (n: number) =>
       draft={drafts.drafts[pageId]}
       onSeed={drafts.seed}
       onEdit={drafts.edit}
+      onSave={() => {}}
       assetNames={[]}
       pageCount={2}
       position={1}

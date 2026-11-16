@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { Extension } from "@codemirror/state"
-import type { LintFinding } from "@shared/compose-lint"
 import { ApiError, apiFetch, apiPost } from "@/lib/api"
-import { lintComposeText } from "@/lib/compose-live-lint"
-import { isLintBlock, type ComposeDoc } from "@/types"
+import { isLintBlock, type ComposeDoc, type LintFinding } from "@/types"
 import { CodeMirrorEditor } from "./CodeMirrorEditor"
 import { ConflictDialog } from "./ConflictDialog"
 import { LintBlockDialog } from "./LintBlockDialog"
@@ -89,7 +87,7 @@ function LoadedComposeTab({
       const acknowledge = acknowledgeRef.current
       acknowledgeRef.current = null
       try {
-        const res = await apiPost<{ rev: number; lint: typeof doc.lint }>(`/authoring/tutorials/${slug}/compose`, acknowledge ? { rev, text, acknowledge } : { rev, text })
+        const res = await apiPost<{ rev: number; lint: LintFinding[] }>(`/authoring/tutorials/${slug}/compose`, acknowledge ? { rev, text, acknowledge } : { rev, text })
         setLint(res.lint)
         setBlocked(null)
         if (acknowledge) {
@@ -113,7 +111,7 @@ function LoadedComposeTab({
         throw err
       }
     },
-    [slug, reload, doc.lint],
+    [slug, reload],
   )
 
   const readConflictDoc = useCallback(
@@ -122,22 +120,19 @@ function LoadedComposeTab({
   )
 
   const binding = useRevisionBinding({
-    docKey: `${slug}:compose`,
     initialDoc: doc.text,
     initialRev: doc.rev,
     save: persist,
     readConflictDoc,
-    autosaveMs: 0, // compose is saved explicitly; see the note on the button
   })
 
-  const extensions = useMemo(() => schemaExt, [schemaExt])
-
-  /** Debounced: half-typed YAML does not parse, and a panel flashing "not valid YAML" between keys is noise. The server lints again on save and its answer wins. */
+  // Unsaved text is held in memory only, so ask the browser to warn before the tab closes.
   useEffect(() => {
-    const text = binding.initialDoc
-    const timer = setTimeout(() => setLint(lintComposeText(text, doc.primaryService)), 350)
-    return () => clearTimeout(timer)
-  }, [binding.initialDoc, doc.primaryService])
+    if (!binding.dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [binding.dirty])
 
   // force: the checks run on the server on save, so an untouched file (one imported from disk with an error) must still be sent.
   const save = () => void binding.save({ force: true })
@@ -158,15 +153,10 @@ function LoadedComposeTab({
         {!doc.editable && (
           <Alert>
             <LockIcon className="size-4" />
-            <AlertTitle>
-              {doc.composeEditingEnabled
-                ? "Only teachers and administrators can edit compose files"
-                : "Editing compose files is turned off on this server"}
-            </AlertTitle>
+            <AlertTitle>Editing compose files is turned off on this server</AlertTitle>
             <AlertDescription>
               A compose file decides what runs on the host, so changing it is equivalent to
-              administering the machine.{" "}
-              {!doc.composeEditingEnabled && "An operator enables it with ALLOW_COMPOSE_EDITING=true."}
+              administering the machine. An operator enables it with ALLOW_COMPOSE_EDITING=true.
             </AlertDescription>
           </Alert>
         )}
@@ -185,12 +175,15 @@ function LoadedComposeTab({
             <Button onClick={save} disabled={binding.status === "saving"}>
               {binding.status === "saving" ? "Saving…" : "Save compose file"}
             </Button>
-            {blocking.length > 0 && (
+            {binding.status === "editing" && (
+              <span className="text-xs text-muted-foreground">Checks run when you save</span>
+            )}
+            {binding.status !== "editing" && blocking.length > 0 && (
               <span className="text-xs text-destructive">
                 {blocking.length} problem{blocking.length === 1 ? "" : "s"} must be fixed first
               </span>
             )}
-            {blocking.length === 0 && warnings.length > 0 && (
+            {binding.status !== "editing" && blocking.length === 0 && warnings.length > 0 && (
               <span className="text-xs text-muted-foreground">
                 {warnings.length} warning{warnings.length === 1 ? "" : "s"} — this saves and
                 runs, but cannot be published
@@ -203,9 +196,11 @@ function LoadedComposeTab({
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="compose" defaultSize={62} minSize={30}>
           <CodeMirrorEditor
-            binding={binding}
+            value={binding.doc}
+            onChange={binding.onChange}
+            onSave={save}
             language="yaml"
-            extraExtensions={extensions}
+            extraExtensions={schemaExt}
             readOnly={!doc.editable}
             ariaLabel="Compose file"
           />
@@ -227,8 +222,7 @@ function LoadedComposeTab({
       <ConflictDialog
         conflict={binding.conflict}
         theirText={String(binding.conflict?.current.text ?? "")}
-        // initialDoc tracks the live local text.
-        mineText={binding.initialDoc}
+        mineText={binding.doc}
         language="yaml"
         onKeepMine={binding.keepMine}
         onTakeTheirs={binding.takeTheirs}

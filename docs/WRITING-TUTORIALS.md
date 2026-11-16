@@ -77,8 +77,8 @@ the machine. So the compose editor has two locks:
 Both are needed. Without them the editor is read-only. It is read-only by
 default.
 
-The editor checks the file as you type. It knows the Compose specification, and
-it adds rules of its own. A finding has one of three levels, and each level
+The editor knows the Compose specification, so it marks an unknown key or a
+wrong type as you type. The server adds rules of its own each time you save. A finding has one of three levels, and each level
 stops something different:
 
 | Level | Example | Effect |
@@ -175,7 +175,10 @@ demoer import-content --overwrite     # replace the database copy
 
 The import copies the settings, the pages, the images and the compose text into
 the database. It **skips** a tutorial that is already in the database. Only
-`--overwrite` replaces one, and that discards the edits made in the browser.
+`--overwrite` replaces one, and that discards the edits made in the browser and
+the saved versions. A published tutorial stays published. The import skips a
+tutorial whose `config.yml` breaks a rule of the settings form, such as a
+`difficulty` that is not `beginner`, `intermediate` or `advanced`.
 
 Imported tutorials are drafts. Publish them in the app, or import with
 `--publish`.

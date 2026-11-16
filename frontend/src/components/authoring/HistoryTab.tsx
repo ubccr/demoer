@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { apiFetch } from "@/lib/api"
 import type { AuthoringDetail, RevisionList, RevisionSummary } from "@/types"
 import { DiffView } from "./DiffView"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { cn } from "@/lib/utils"
+import { cn, formatBytes } from "@/lib/utils"
 import { FileTextIcon, ContainerIcon } from "lucide-react"
 
 type DocRef = { kind: "compose" } | { kind: "page"; pageId: string }
@@ -15,12 +15,6 @@ function docKey(doc: DocRef): string {
 
 function query(doc: DocRef): string {
   return doc.kind === "compose" ? "doc=compose" : `doc=page&pageId=${doc.pageId}`
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`
-  return `${(n / 1048576).toFixed(1)} MB`
 }
 
 /** "3 minutes ago", falling back to a date once that stops being useful. */
@@ -43,6 +37,8 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
   const [loadingDiff, setLoadingDiff] = useState(false)
 
   const key = docKey(doc)
+  // Two versions clicked in quick succession answer in either order; only the latest click may fill the pane.
+  const latestOpen = useRef(0)
 
   useEffect(() => {
     setList(null)
@@ -65,6 +61,7 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
       if (!list) return
       const i = list.revisions.findIndex((r) => r.id === rev.id)
       const previous = list.revisions[i + 1] ?? null
+      const request = ++latestOpen.current
       setSelected(rev)
       setLoadingDiff(true)
       try {
@@ -74,12 +71,13 @@ export function HistoryTab({ slug, detail }: { slug: string; detail: AuthoringDe
             ? apiFetch<{ content: string }>(`/authoring/tutorials/${slug}/history/${previous.id}`)
             : Promise.resolve({ content: "" }),
         ])
+        if (request !== latestOpen.current) return
         setTexts({ older: older.content, newer: newer.content })
       } catch {
+        if (request !== latestOpen.current) return
         setTexts(null)
-      } finally {
-        setLoadingDiff(false)
       }
+      setLoadingDiff(false)
     },
     [slug, list],
   )

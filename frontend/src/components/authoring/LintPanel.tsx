@@ -1,7 +1,7 @@
 import { useState } from "react"
-import type { LintFinding } from "@shared/compose-lint"
+import type { LintFinding } from "@/types"
 import { Badge } from "@/components/ui/badge"
-import { cn } from "@/lib/utils"
+import { cn, formatBytes } from "@/lib/utils"
 import { DocsDialog } from "./DocsDialog"
 import {
   OctagonAlertIcon,
@@ -35,12 +35,6 @@ const SEVERITY = {
     stripe: "border-l-border",
   },
 } as const
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`
-  return `${(n / 1048576).toFixed(1)} MB`
-}
 
 export function LintPanel({
   findings,

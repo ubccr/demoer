@@ -1,4 +1,4 @@
-import type { LintFinding } from "@shared/compose-lint"
+import type { LintFinding } from "@/types"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { AlertCircleIcon } from "lucide-react"

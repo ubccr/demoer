@@ -447,8 +447,10 @@ This is off until the operator sets `ALLOW_COMPOSE_EDITING=true`. Until then the
 editor is read-only for everybody.
 
 The editor knows the Compose specification, so it reports an unknown key or a
-wrong type as you type. It also applies the rules in this document. A finding has
-one of three levels:
+wrong type as you type. The rules in this document run on the server, each time
+you save. The server checks the file as Docker Compose resolves it, with every
+variable replaced by its value, so a setting that is written as `${VAR:-host}`
+is checked as `host`. A finding has one of three levels:
 
 | Level | Effect |
 |---|---|
@@ -470,19 +472,26 @@ The errors are the ones that break the host or break a second learner:
 - `pid: host`, `network_mode: host`, `ipc: host`, `uts: host`,
   `userns_mode: host`, `cgroup: host`
 - a mount of `/var/run/docker.sock`
-- a mount of a host path outside the tutorial directory
+- a mount of a host path outside the tutorial directory, which includes a named
+  volume that a host path backs, a secret or a config that reads a host file,
+  and a build context
+- `devices`
+- `security_opt` with `seccomp=unconfined` or `apparmor=unconfined`
 - a fixed host port, or a port that is not bound to `127.0.0.1`
 - `container_name`
 
 A file that has no services, or no service with a terminal, is an error as well.
-That tutorial would open with nothing in it.
+That tutorial would open with nothing in it. So is a file that Docker Compose
+does not accept.
 
 Everything else in this document is a warning: a missing memory limit, an
-unpinned image, a writable bind mount, a value that looks like a credential, and
+unpinned image, a writable bind mount, and
 a service that keeps one of the four capabilities in section 3.1. The check names
 the capabilities that are still present, so the correction is a copy.
 
-The check does not read `cap_add`. Section 3.3 remains your work.
+The check reads `cap_add` only for `ALL`, and it does not look for a credential
+in the environment. Section 3.3 and the rule on secrets in section 6 remain your
+work.
 
 Three limits of the check are important:
 

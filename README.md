@@ -69,8 +69,8 @@ cannot be published while any error or warning is left.
 > **[docs/SECURE-TUTORIALS.md](docs/SECURE-TUTORIALS.md)**.
 > Learners get a root shell in the container and every tutorial shares one host,
 > so the compose file is the security boundary — and at launch demoer starts
-> whatever you write, without checking it. (The browser compose editor does lint
-> as you type, but only at save time, only for known mistakes, and you can
+> whatever you write, without checking it. (The browser compose editor does check
+> the file, but only at save time, only for known mistakes, and you can
 > override it.) The guide covers resource limits, capability drops, networking,
 > publishing ports safely, and has a hardened template plus a pre-flight
 > checklist.

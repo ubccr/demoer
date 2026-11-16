@@ -1,4 +1,4 @@
-/** Shapes that cross the wire between the backend and the browser. Like compose-lint.ts, this module must import nothing: neither package's node_modules is reachable from here. */
+/** Shapes that cross the wire between the backend and the browser. This module must import nothing: neither package's node_modules is reachable from here. */
 
 // `id` and `title` exist only for database-backed tutorials; pages read from disk are identified by ordinal.
 export interface TutorialPage { page: number; content: string; id?: string; title?: string }
@@ -52,3 +52,20 @@ export interface StatusResponse {
   host: HostStatus; docker: DockerStatus
   sessions: SessionStatus[]; generatedAt: number
 }
+
+export type LintSeverity = "error" | "warning" | "info"
+export interface LintFinding {
+  id: string
+  severity: LintSeverity
+  /** JSON path into the compose document, e.g. "services.web.ports[0]". */
+  path: string
+  message: string
+  /** Which section of docs/SECURE-TUTORIALS.md explains it. */
+  doc?: string
+}
+
+export const ASSET_LIMITS = {
+  maxBytes: 2 * 1024 * 1024,
+  maxPerTutorial: 20,
+  maxBytesPerTutorial: 20 * 1024 * 1024,
+} as const

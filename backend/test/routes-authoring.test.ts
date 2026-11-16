@@ -1,9 +1,15 @@
-import { describe, it, expect, beforeAll } from "vitest"
+import { describe, it, expect, beforeAll, vi } from "vitest"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { getLaunchSpec } from "../src/tutorials/tutorials.js"
 import { app } from "../src/app.js"
 import { signedInAs, type Client } from "./helpers.js"
+
+// This suite runs without Docker, so the compose files below are written in the long forms that `docker compose config` would print. backend/e2e covers the real resolution.
+vi.mock("../src/sessions/docker.js", async (original) => ({
+  ...(await original<typeof import("../src/sessions/docker.js")>()),
+  composeConfig: async (source: { text: string }) => (await import("yaml")).parse(source.text),
+}))
 
 const SAFE_COMPOSE = `services:
   shell:

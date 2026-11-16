@@ -107,6 +107,19 @@ describe("usePageDrafts", () => {
     expect(view.result.current.dirtyIds).toEqual([])
   })
 
+  /** Regression: the draft of a deleted page stayed dirty, so every later save posted to it, got a 404 and never reached the other pages. */
+  it("forgets a dropped page, so a save goes on to the others", async () => {
+    const spy = vi.spyOn(api, "apiPost").mockResolvedValue({ rev: 9 } as never)
+    const view = seeded()
+    act(() => view.result.current.edit("p1", { content: "gone" }))
+    act(() => view.result.current.edit("p2", { content: "kept" }))
+    act(() => view.result.current.drop("p1"))
+    await act(async () => await view.result.current.save())
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy.mock.calls[0]?.[0]).toContain("/pages/p2")
+    expect(view.result.current.dirtyIds).toEqual([])
+  })
+
   it("keeps mine by rebasing onto their revision", async () => {
     vi.spyOn(api, "apiPost").mockRejectedValue(conflictError({ content: "theirs", rev: 7 }, 7))
     const view = seeded()

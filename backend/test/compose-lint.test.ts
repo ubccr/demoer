@@ -1,14 +1,16 @@
 import { describe, it, expect } from "vitest"
-import { lintCompose, hasBlockingErrors } from "../../shared/compose-lint.js"
+import { lintCompose } from "../src/tutorials/compose-lint.js"
 
-/** Each dangerous shape has a case that pins its severity: a rule that quietly downgrades to `warning` stops blocking authors. */
+/** Inputs are in the shape `docker compose config` prints, which is the only shape the rules see. Each dangerous one has a case that pins its severity: a rule that quietly downgrades to `warning` stops blocking authors. */
+
+const projectDir = "/content/demo/container"
 
 /** A service with every recommended limit, so a case reports only its own rule. */
 function hardened(extra: Record<string, unknown> = {}) {
   return {
     image: "alpine:3.21",
-    mem_limit: "256m",
-    cpus: "0.5",
+    mem_limit: "268435456",
+    cpus: 0.5,
     pids_limit: 128,
     cap_drop: ["ALL"],
     security_opt: ["no-new-privileges:true"],
@@ -18,8 +20,12 @@ function hardened(extra: Record<string, unknown> = {}) {
   }
 }
 
-function lint(svc: Record<string, unknown>, opts = {}) {
-  return lintCompose({ services: { app: svc } }, opts)
+function lintModel(model: unknown, opts: { primaryService?: string; serviceOrder?: string[] } = {}) {
+  return lintCompose(model, { projectDir, ...opts })
+}
+
+function lint(svc: Record<string, unknown>) {
+  return lintModel({ services: { app: svc } })
 }
 
 const ids = (findings: { id: string }[]) => findings.map((f) => f.id)
@@ -29,6 +35,8 @@ function only(svc: Record<string, unknown>, id: string) {
   expect(found, `expected ${id}, got: ${ids(lint(svc)).join(", ") || "none"}`).toHaveLength(1)
   return found[0]!
 }
+
+const bind = (source: string, extra: Record<string, unknown> = {}) => ({ type: "bind", source, target: "/mnt", ...extra })
 
 describe("compose lint", () => {
   it("reports nothing for a fully hardened service", () => {
@@ -56,73 +64,74 @@ describe("compose lint", () => {
       expect(only(hardened({ userns_mode: "host" }), "host-namespace").severity).toBe("error")
     })
 
+    it.each(["seccomp=unconfined", "seccomp:unconfined", "apparmor=unconfined"])("flags %s", (opt) => {
+      expect(only(hardened({ security_opt: ["no-new-privileges:true", opt] }), "unconfined").severity).toBe("error")
+    })
+
+    it("flags host devices", () => {
+      expect(only(hardened({ devices: [{ source: "/dev/sda", target: "/dev/sda", permissions: "rwm" }] }), "host-device").severity).toBe("error")
+    })
+
     it("flags a Docker socket mount", () => {
-      const f = only(hardened({ volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"] }), "docker-sock-mount")
+      const f = only(hardened({ volumes: [bind("/var/run/docker.sock", { read_only: true })] }), "docker-sock-mount")
       expect(f.severity).toBe("error")
     })
 
     it("flags a host path mount even when read-only", () => {
-      expect(only(hardened({ volumes: ["/etc:/host-etc:ro"] }), "host-path-mount").severity).toBe("error")
+      expect(only(hardened({ volumes: [bind("/etc", { read_only: true })] }), "host-path-mount").severity).toBe("error")
     })
 
-    it("flags a relative mount that escapes the tutorial directory", () => {
-      expect(only(hardened({ volumes: ["../../secrets:/s:ro"] }), "host-path-mount").severity).toBe("error")
+    it("flags the parent of the tutorial directory", () => {
+      expect(only(hardened({ volumes: [bind("/content/demo", { read_only: true })] }), "host-path-mount").severity).toBe("error")
     })
 
-    it("flags a long-form host bind", () => {
-      const f = only(
-        hardened({ volumes: [{ type: "bind", source: "/root", target: "/r", read_only: true }] }),
-        "host-path-mount",
-      )
-      expect(f.severity).toBe("error")
+    it("flags a build context outside the tutorial directory", () => {
+      expect(only(hardened({ build: { context: "/etc" } }), "host-path-mount").path).toBe("services.app.build.context")
+      expect(lint(hardened({ build: { context: projectDir } }))).toEqual([])
+    })
+
+    it("flags a named volume backed by a host path", () => {
+      const model = {
+        services: { app: hardened({ volumes: [{ type: "volume", source: "root", target: "/r" }] }) },
+        volumes: { root: { driver: "local", driver_opts: { type: "none", o: "bind", device: "/" } } },
+      }
+      expect(lintModel(model)).toMatchObject([{ id: "host-path-mount", severity: "error", path: "volumes.root" }])
+    })
+
+    it.each(["secrets", "configs"])("flags %s read from a host file", (kind) => {
+      const model = { services: { app: hardened() }, [kind]: { leak: { file: "/etc/shadow" }, ok: { file: `${projectDir}/token` } } }
+      expect(lintModel(model)).toMatchObject([{ id: "host-path-mount", severity: "error", path: `${kind}.leak` }])
     })
   })
 
   describe("ports", () => {
-    it("flags a bare container port as published on every interface", () => {
-      expect(ids(lint(hardened({ ports: ["80"] })))).toEqual(["port-not-loopback"])
+    it("flags a port with no host_ip as published on every interface", () => {
+      expect(ids(lint(hardened({ ports: [{ target: 80 }] })))).toEqual(["port-not-loopback"])
     })
 
-    it("flags host:container as both unbound and fixed", () => {
-      expect(ids(lint(hardened({ ports: ["8080:80"] })))).toEqual([
+    it("flags a non-loopback interface", () => {
+      expect(ids(lint(hardened({ ports: [{ target: 80, host_ip: "0.0.0.0" }] })))).toEqual(["port-not-loopback"])
+    })
+
+    it("flags a published port with no interface as both unbound and fixed", () => {
+      expect(ids(lint(hardened({ ports: [{ target: 80, published: "8080" }] })))).toEqual([
         "port-not-loopback",
         "fixed-host-port",
       ])
     })
 
-    it("flags a non-loopback interface", () => {
-      expect(ids(lint(hardened({ ports: ["0.0.0.0::80"] })))).toEqual(["port-not-loopback"])
-    })
-
     it("accepts 127.0.0.1 with a Docker-chosen host port", () => {
-      expect(lint(hardened({ ports: ["127.0.0.1::80"] }))).toEqual([])
-    })
-
-    it("ignores a /tcp suffix", () => {
-      expect(lint(hardened({ ports: ["127.0.0.1::80/tcp"] }))).toEqual([])
-    })
-
-    it("accepts the long form bound to loopback with no published port", () => {
       expect(lint(hardened({ ports: [{ target: 80, host_ip: "127.0.0.1" }] }))).toEqual([])
     })
 
-    it("flags a long-form published port", () => {
-      expect(ids(lint(hardened({ ports: [{ target: 80, host_ip: "127.0.0.1", published: 8080 }] })))).toEqual(
-        ["fixed-host-port"],
-      )
-    })
-
-    it("flags a long form with no host_ip", () => {
-      expect(ids(lint(hardened({ ports: [{ target: 80 }] })))).toEqual(["port-not-loopback"])
+    it("flags a fixed port on loopback", () => {
+      expect(ids(lint(hardened({ ports: [{ target: 80, host_ip: "127.0.0.1", published: "8080" }] })))).toEqual(["fixed-host-port"])
     })
 
     // Host port 0 means "Docker chooses", so it is not fixed; it is still flagged for binding every interface.
     it("does not call host port 0 fixed", () => {
-      expect(ids(lint(hardened({ ports: ["0:22"] })))).toEqual(["port-not-loopback"])
-      expect(ids(lint(hardened({ ports: ["127.0.0.1:0:22"] })))).toEqual([])
-      expect(ids(lint(hardened({ ports: [{ target: 22, host_ip: "127.0.0.1", published: 0 }] })))).toEqual(
-        [],
-      )
+      expect(ids(lint(hardened({ ports: [{ target: 22, published: "0" }] })))).toEqual(["port-not-loopback"])
+      expect(lint(hardened({ ports: [{ target: 22, host_ip: "127.0.0.1", published: "0" }] }))).toEqual([])
     })
   })
 
@@ -132,17 +141,17 @@ describe("compose lint", () => {
     })
 
     it("warns about a writable bind mount shared by every session", () => {
-      expect(only(hardened({ volumes: ["./data:/data"] }), "writable-bind-mount").severity).toBe("warning")
+      expect(only(hardened({ volumes: [bind(`${projectDir}/data`)] }), "writable-bind-mount").severity).toBe("warning")
     })
 
     it("accepts a read-only relative bind", () => {
-      expect(lint(hardened({ volumes: ["./data:/data:ro"] }))).toEqual([])
+      expect(lint(hardened({ volumes: [bind(`${projectDir}/data`, { read_only: true })] }))).toEqual([])
     })
 
     it("ignores named and anonymous volumes", () => {
-      expect(lint(hardened({ volumes: ["dbdata:/var/lib/db", "/scratch-anon"] }))).not.toContainEqual(
-        expect.objectContaining({ id: "writable-bind-mount" }),
-      )
+      expect(
+        lint(hardened({ volumes: [{ type: "volume", source: "dbdata", target: "/var/lib/db" }, { type: "volume", target: "/scratch" }] })),
+      ).toEqual([])
     })
   })
 
@@ -155,8 +164,7 @@ describe("compose lint", () => {
       const svc = hardened()
       delete (svc as Record<string, unknown>)[key]
       const findings = lint(svc)
-      expect(ids(findings)).toEqual([id])
-      expect(hasBlockingErrors(findings)).toBe(false)
+      expect(findings).toMatchObject([{ id, severity: "warning" }])
     })
 
     it("accepts limits declared under deploy.resources", () => {
@@ -165,7 +173,7 @@ describe("compose lint", () => {
       delete (svc as Record<string, unknown>).cpus
       delete (svc as Record<string, unknown>).pids_limit
       expect(
-        lint({ ...svc, deploy: { resources: { limits: { memory: "256m", cpus: "0.5", pids: 128 } } } }),
+        lint({ ...svc, deploy: { resources: { limits: { memory: "268435456", cpus: 0.5, pids: 128 } } } }),
       ).toEqual([])
     })
   })
@@ -221,26 +229,8 @@ describe("compose lint", () => {
       expect(ids(lint(hardened({ image })))).toEqual(["unpinned-image"])
     })
 
-    it("does not flag an interpolated tag, which is pinned in container/.env", () => {
-      expect(lint(hardened({ image: "alpine:${ALPINE_VERSION}" }))).toEqual([])
-    })
-
     it("accepts a registry with a port and a pinned tag", () => {
       expect(lint(hardened({ image: "registry.example.com:5000/org/app:1.2.3" }))).toEqual([])
-    })
-  })
-
-  describe("credentials in the environment", () => {
-    it.each(["changeme", "", "<your-token>", "example"])("ignores the placeholder %j", (value) => {
-      expect(lint(hardened({ environment: { API_KEY: value } }))).toEqual([])
-    })
-
-    it("ignores an interpolated value", () => {
-      expect(lint(hardened({ environment: { SECRET_KEY: "${SECRET_KEY}" } }))).toEqual([])
-    })
-
-    it("ignores a variable that is not credential-shaped", () => {
-      expect(lint(hardened({ environment: { GREETING: "hello" } }))).toEqual([])
     })
   })
 
@@ -255,7 +245,6 @@ describe("compose lint", () => {
     })
 
     it('warns that a non-"false" demoer.exec still attaches a terminal', () => {
-      // getSessionInfo only opts out on the exact string "false", so "no" attaches.
       expect(ids(lint(hardened({ labels: { "demoer.exec": "no" } })))).toEqual(["bad-demoer-exec"])
     })
 
@@ -264,44 +253,32 @@ describe("compose lint", () => {
       delete (detached as Record<string, unknown>).tty
       delete (detached as Record<string, unknown>).stdin_open
       // Paired with an attachable service, since a file where nothing is attachable is its own error.
-      expect(lintCompose({ services: { db: detached, shell: hardened() } })).toEqual([])
+      expect(lintModel({ services: { db: detached, shell: hardened() } })).toEqual([])
     })
 
-    it("reads the K=V list form of labels", () => {
-      expect(ids(lint(hardened({ labels: ["demoer.exec=maybe"] })))).toEqual(["bad-demoer-exec"])
-    })
   })
 
   describe("document shape", () => {
-    it("rejects a compose file that is not a mapping", () => {
-      expect(ids(lintCompose("services: []"))).toEqual(["invalid-compose"])
-    })
-
     it("rejects a file with no services", () => {
-      expect(ids(lintCompose({ services: {} }))).toEqual(["no-services"])
-      expect(ids(lintCompose({ version: "3.9" }))).toEqual(["no-services"])
-    })
-
-    it("rejects a service that is not a mapping", () => {
-      expect(ids(lintCompose({ services: { app: "alpine" } }))).toContain("invalid-service")
+      expect(lintModel({ services: {} })).toMatchObject([{ id: "no-services", severity: "error" }])
+      expect(ids(lintModel(null))).toEqual(["no-services"])
     })
 
     it("rejects a file where every service opts out of a terminal", () => {
       const svc = hardened({ labels: { "demoer.exec": "false" } })
-      const findings = lintCompose({ services: { a: svc, b: svc } })
-      expect(ids(findings)).toContain("no-attachable-service")
-      expect(hasBlockingErrors(findings)).toBe(true)
+      expect(lintModel({ services: { a: svc, b: svc } })).toMatchObject([{ id: "no-attachable-service", severity: "error" }])
     })
 
-    it("warns when primary names a service learners cannot attach to", () => {
-      const findings = lintCompose(
+    it("warns when primary names a service learners cannot attach to, and names the fallback in file order", () => {
+      const findings = lintModel(
         {
           services: {
+            alpha: hardened(),
             web: hardened({ labels: { "demoer.exec": "false" } }),
             shell: hardened(),
           },
         },
-        { primaryService: "web" },
+        { primaryService: "web", serviceOrder: ["web", "shell", "alpha"] },
       )
       const f = findings.find((x) => x.id === "primary-not-attachable")
       expect(f?.severity).toBe("warning")
@@ -310,7 +287,7 @@ describe("compose lint", () => {
 
     it("accepts a primary that is attachable", () => {
       expect(
-        lintCompose({ services: { shell: hardened() } }, { primaryService: "shell" }),
+        lintModel({ services: { shell: hardened() } }, { primaryService: "shell" }),
       ).toEqual([])
     })
 
@@ -321,14 +298,6 @@ describe("compose lint", () => {
       const findings = lint(svc)
       expect(ids(findings)).toEqual(["missing-tty"])
       expect(findings[0]!.severity).toBe("info")
-    })
-  })
-
-  describe("hasBlockingErrors", () => {
-    it("is true for an error and false for anything less", () => {
-      expect(hasBlockingErrors(lint(hardened({ privileged: true })))).toBe(true)
-      expect(hasBlockingErrors(lint(hardened({ image: "alpine" })))).toBe(false)
-      expect(hasBlockingErrors([])).toBe(false)
     })
   })
 })

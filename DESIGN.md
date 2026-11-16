@@ -144,6 +144,8 @@ demoer/
 |   |   |   +-- tutorial-store.ts   Database reads and writes for tutorials
 |   |   |   +-- tutorial-import.ts  Copies disk tutorials into the database
 |   |   |   +-- asset-types.ts      Image type detection for uploads
+|   |   |   +-- compose-lint.ts     Compose safety rules
+|   |   |   +-- config-schema.ts    Rules for tutorial settings
 |   |   |   +-- presence.ts   Who else has this tutorial open (SSE)
 |   |   +-- db/
 |   |       +-- index.ts      Database connection
@@ -154,7 +156,6 @@ demoer/
 |   +-- test/                 Vitest tests on an in-memory database
 |   +-- e2e/                  Tests that run the server against Docker
 +-- shared/                   Imported by both the backend and the frontend
-|   +-- compose-lint.ts       Compose safety rules
 |   +-- roles.ts              Role checks
 |   +-- types.ts              Types for API responses
 +-- deploy/                   Compose file, Traefik config, and entrypoint
@@ -418,11 +419,14 @@ pages already written stay written, and the author is shown the page that
 failed. Drafts are held in memory only, so the tab warns before it closes with
 unsaved work.
 
-The compose editor lints in the browser as the author types, with the backend's
-own rule module imported through the `@shared` alias. Only the YAML parsing is
-duplicated, because the server's parser reads the filesystem. Both sides use the
-same parser with its alias limit, so a bomb cannot expand inside the tab. The
-server lints again on save and its answer is the one that counts.
+The compose rules run on the server only: when the editor opens, on each save,
+and at publication. The browser shows the findings of the last save and has no
+copy of the rules. The server does not lint the text the author typed. It asks
+`docker compose config` for the model that a launch would start, in the
+tutorial's container directory, and lints that. By then compose has interpolated
+every variable, merged `extends` and `include`, and expanded every short form, so
+`privileged: "true"` or `network_mode: "${MODE:-host}"` is seen for what it is.
+A file that compose rejects is one error, with the message from compose.
 
 ### Document history
 
@@ -603,7 +607,10 @@ edited in two places.
 The `demoer import-content` command copies the disk tutorials into the database.
 It accepts `--slug`, `--dry-run`, `--overwrite`, and `--publish`. It skips a slug
 that the database already holds, unless `--overwrite` is given. Imported
-tutorials are drafts.
+tutorials are drafts. A replaced tutorial keeps its author and stays published
+if it was; its history is discarded. The import applies the rules of the
+settings form to `config.yml` and skips a tutorial that fails them. Each
+tutorial is written in one transaction.
 
 `DEMOER_AUTO_IMPORT_CONTENT=true` runs the same import at start-up, for a
 deployment where no interactive step is possible. It has the same skip rule, so

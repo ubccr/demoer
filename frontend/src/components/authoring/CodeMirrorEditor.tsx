@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import CodeMirror from "@uiw/react-codemirror"
 import type { Extension } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
@@ -7,11 +7,12 @@ import { markdown } from "@codemirror/lang-markdown"
 import { yaml } from "@codemirror/lang-yaml"
 import { oneDark } from "@codemirror/theme-one-dark"
 import { useTheme } from "@/components/theme-provider"
-import type { EditorBinding } from "./editor-binding"
 
 export interface CodeMirrorEditorProps {
-  /** Never a value/onChange pair; see editor-binding.ts. */
-  binding: EditorBinding
+  value: string
+  onChange: (next: string) => void
+  /** Runs on Ctrl/Cmd-S. */
+  onSave: () => void
   language: "markdown" | "yaml"
   lintSources?: LintSource[]
   extraExtensions?: Extension[]
@@ -21,7 +22,9 @@ export interface CodeMirrorEditorProps {
 }
 
 export function CodeMirrorEditor({
-  binding,
+  value,
+  onChange,
+  onSave,
   language,
   lintSources,
   extraExtensions,
@@ -30,8 +33,10 @@ export function CodeMirrorEditor({
   ariaLabel,
 }: CodeMirrorEditorProps) {
   const { resolvedTheme } = useTheme()
+  const onSaveRef = useRef(onSave)
+  onSaveRef.current = onSave
 
-  // Must be memoised: @uiw/react-codemirror reconfigures when this array's identity changes, destroying the selection and undo history.
+  // Must be memoised, and so must `lintSources` and `extraExtensions`: @uiw/react-codemirror reconfigures the editor whenever this array's identity changes.
   const extensions = useMemo<Extension[]>(() => {
     const base: Extension[] = [
       language === "markdown" ? markdown() : yaml(),
@@ -41,8 +46,7 @@ export function CodeMirrorEditor({
           key: "Mod-s",
           preventDefault: true,
           run: () => {
-            // Forced, like the Save button: saving an untouched file must still reach the server.
-            void binding.save({ force: true })
+            onSaveRef.current()
             return true
           },
         },
@@ -51,22 +55,17 @@ export function CodeMirrorEditor({
     for (const source of lintSources ?? []) base.push(linter(source))
     if (lintSources?.length) base.push(lintGutter())
     if (extraExtensions) base.push(...extraExtensions)
-    // A CRDT binding contributes its own collaborative extensions here.
-    base.push(...binding.extensions)
     return base
-    // `binding.save` is stable per document; depending on the whole binding
-    // object would rebuild the editor on every status change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, lintSources, extraExtensions, binding.extensions])
+  }, [language, lintSources, extraExtensions])
 
   return (
     <CodeMirror
-      value={binding.initialDoc}
+      value={value}
       height={height}
       theme={resolvedTheme === "dark" ? oneDark : "light"}
       extensions={extensions}
       editable={!readOnly}
-      onChange={binding.onLocalChange}
+      onChange={onChange}
       aria-label={ariaLabel}
       basicSetup={{
         lineNumbers: language === "yaml",
