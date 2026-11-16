@@ -1,6 +1,6 @@
 import fs from "fs"
 import crypto from "crypto"
-import { tutorialsLog as log } from "./debug.js"
+import { tutorialsLog as log } from "../debug.js"
 import {
   assertValidSlug,
   BadSlugError,

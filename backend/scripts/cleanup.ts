@@ -1,6 +1,6 @@
 // Run while the backend is stopped, or restart it afterwards so its in-memory session map is rebuilt.
-import { db, schema } from "../db/index.js"
-import { listDemoerSessionIds, removeDemoerProject } from "../docker.js"
+import { db, schema } from "../src/db/index.js"
+import { listDemoerSessionIds, removeDemoerProject } from "../src/sessions/docker.js"
 
 const { liveSession } = schema
 

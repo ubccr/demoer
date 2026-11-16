@@ -1,4 +1,4 @@
-import { logger } from "./debug.js"
+import { logger } from "../debug.js"
 
 /** In memory on purpose: a peer lives for one 45-second TTL. Per-process, so each backend instance sees only its own peers. */
 

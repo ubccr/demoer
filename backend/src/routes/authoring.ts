@@ -1,13 +1,12 @@
-import type { Context, Hono } from "hono"
+import type { Context } from "hono"
 import { streamSSE } from "hono/streaming"
-import { createWakeLatch } from "./sse.js"
-import { heartbeat, leave, snapshot, subscribePresence } from "./presence.js"
-import { canTeach, isAdmin } from "./auth.js"
-import type { AuthUser, AuthSession } from "./auth.js"
-import type { PendingSession } from "./types.js"
-import { recordEvent } from "./events.js"
-import { createRateLimiter } from "./rate-limit.js"
-import { logger } from "./debug.js"
+import { createWakeLatch } from "../http/sse.js"
+import { heartbeat, leave, snapshot, subscribePresence } from "../tutorials/presence.js"
+import { canTeach, isAdmin } from "../auth.js"
+import type { App } from "../http/context.js"
+import { recordEvent } from "../events.js"
+import { createRateLimiter } from "../http/rate-limit.js"
+import { logger } from "../debug.js"
 import {
   assertValidSlug,
   BadSlugError,
@@ -16,7 +15,7 @@ import {
   listDiskTutorials,
   parseYamlSafely,
   readConfigFromDisk,
-} from "./tutorials.js"
+} from "../tutorials/tutorials.js"
 import {
   assetUsage,
   countTutorialsByAuthor,
@@ -45,12 +44,12 @@ import {
   updateConfig,
   updatePage,
   type TutorialRow,
-} from "./tutorial-store.js"
-import { inspectMirror, sha256, writeComposeMirror } from "./compose-mirror.js"
-import { lintCompose } from "./compose-lint.js"
-import { sniffAssetType, sanitizeAssetName } from "./asset-types.js"
-import { importContent } from "./tutorial-import.js"
-import { findUserSessionForSlug, countLiveSessionsForSlug } from "./sessions.js"
+} from "../tutorials/tutorial-store.js"
+import { inspectMirror, sha256, writeComposeMirror } from "../tutorials/compose-mirror.js"
+import { lintCompose } from "../../../shared/compose-lint.js"
+import { sniffAssetType, sanitizeAssetName } from "../tutorials/asset-types.js"
+import { importContent } from "../tutorials/tutorial-import.js"
+import { findUserSessionForSlug, countLiveSessionsForSlug } from "../sessions/sessions.js"
 
 // Off by default: editing a compose file is equivalent to root on the host, and the lint narrows that without removing it.
 export const COMPOSE_EDITING_ENABLED = process.env.ALLOW_COMPOSE_EDITING === "true"
@@ -182,16 +181,7 @@ function validateConfig(body: Record<string, unknown>): { ok: true; value: {
   return { ok: true, value: { title, description, difficulty, tags, primaryService: str(body.primary) } }
 }
 
-/** Defined here, not in types.ts, to avoid an import cycle (types -> auth -> db -> schema -> types). */
-export type AppVariables = {
-  pending: PendingSession
-  user: AuthUser | null
-  authSession: AuthSession | null
-}
-
-type AuthoringApp = Hono<{ Variables: AppVariables }>
-
-export function registerAuthoringRoutes(app: AuthoringApp): void {
+export function registerAuthoringRoutes(app: App): void {
   // One guard for every authoring route. Compose writes add their own check.
   app.use("/api/authoring/*", async (c, next) => {
     const user = c.get("user")
@@ -640,7 +630,7 @@ export function registerAuthoringRoutes(app: AuthoringApp): void {
     return c.json({ content })
   })
 
-  // One stream per tutorial, not per page: browsers allow about six connections per origin. SSE, not a WebSocket, to stay out of the upgrade router in index.ts.
+  // One stream per tutorial, not per page: browsers allow about six connections per origin. SSE, not a WebSocket, to stay out of the upgrade router in server.ts.
 
   app.get("/api/authoring/tutorials/:slug/presence/events", (c) => {
     const slug = c.req.param("slug") ?? ""

@@ -1,7 +1,7 @@
 import type { Duplex } from "node:stream"
 import type { WSContext } from "hono/ws"
 import { execSession } from "./docker.js"
-import { wsLog as log } from "./debug.js"
+import { wsLog as log } from "../debug.js"
 
 // The server owns each exec, not the browser: a Docker exec cannot be re-attached once its stream closes, and closing the stream does not kill the process.
 

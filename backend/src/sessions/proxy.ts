@@ -6,8 +6,8 @@ import type { Duplex } from "node:stream";
 import { Agent } from "undici";
 import { getSession, getSessionByShortId, getSessionStatus } from "./sessions.js";
 import { getContainerHostPort } from "./docker.js";
-import { proxyLog as log } from "./debug.js";
-import type { ResolvedTarget } from "./types.js";
+import { proxyLog as log } from "../debug.js";
+import type { ResolvedTarget } from "../types.js";
 
 export const PROXY_HOST_ENABLED = process.env.PROXY_HOST_ENABLED === "true";
 // Trim and lowercase: a trailing CR from a Windows .env or mixed case would silently break host matching.

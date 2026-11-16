@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
-import { db, schema } from "./db/index.js"
-import { tutorialsLog as log } from "./debug.js"
-import type { TutorialMeta, TutorialWithPages, TutorialPage } from "./types.js"
+import { db, schema } from "../db/index.js"
+import { tutorialsLog as log } from "../debug.js"
+import type { TutorialMeta, TutorialWithPages, TutorialPage } from "../types.js"
 
 const { tutorial, tutorialPage, tutorialAsset, documentRevision } = schema
 

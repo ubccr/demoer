@@ -20,11 +20,7 @@ export default defineConfig(({ mode }) => {
     envDir,
     resolve: {
       alias: {
-        // The compose lint has one implementation, in the backend. It is safe to import here because that module imports nothing but types.
-        "@shared/compose-lint": resolve(
-          dirname(fileURLToPath(import.meta.url)),
-          "../backend/compose-lint.ts",
-        ),
+        "@shared": resolve(dirname(fileURLToPath(import.meta.url)), "../shared"),
         // Imported with `?raw`, so the guide is inlined at build time.
         "@docs": resolve(dirname(fileURLToPath(import.meta.url)), "../docs"),
       },

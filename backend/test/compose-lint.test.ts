@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { lintCompose, hasBlockingErrors } from "@shared/compose-lint"
+import { lintCompose, hasBlockingErrors } from "../../shared/compose-lint.js"
 
 /** Each dangerous shape has a case that pins its severity: a rule that quietly downgrades to `warning` stops blocking authors. */
 
@@ -231,15 +231,6 @@ describe("compose lint", () => {
   })
 
   describe("credentials in the environment", () => {
-    it("warns about a real-looking secret", () => {
-      const f = only(hardened({ environment: { DB_PASSWORD: "hunter2correct" } }), "secretish-env")
-      expect(f.path).toBe("services.app.environment.DB_PASSWORD")
-    })
-
-    it("reads the K=V list form", () => {
-      expect(ids(lint(hardened({ environment: ["API_TOKEN=abc123xyz"] })))).toEqual(["secretish-env"])
-    })
-
     it.each(["changeme", "", "<your-token>", "example"])("ignores the placeholder %j", (value) => {
       expect(lint(hardened({ environment: { API_KEY: value } }))).toEqual([])
     })

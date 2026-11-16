@@ -1,7 +1,7 @@
 import fs from "fs"
 import path from "path"
 import crypto from "crypto"
-import { tutorialsLog as log } from "./debug.js"
+import { tutorialsLog as log } from "../debug.js"
 import { assertValidSlug, tutorialDir } from "./tutorials.js"
 import { recordMirrorFailure, recordMirrorSuccess, type TutorialRow } from "./tutorial-store.js"
 

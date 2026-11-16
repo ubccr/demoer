@@ -1,8 +1,8 @@
 import Docker from "dockerode";
 import { Duplex, Transform } from "node:stream";
 import * as compose from "docker-compose";
-import { dockerLog as log } from "./debug.js";
-import type { ExecHandle, SessionHealth } from "./types.js";
+import { dockerLog as log } from "../debug.js";
+import type { ExecHandle, SessionHealth } from "../types.js";
 
 export type { ExecHandle };
 

@@ -2,8 +2,8 @@ import { and, count, desc, eq, inArray, isNull } from "drizzle-orm"
 import { db, schema } from "./db/index.js"
 import { auth } from "./auth.js"
 import { generateInviteCode, generateStudentName } from "./usernames.js"
-import { listTutorials } from "./tutorials.js"
-import { cleanupSessionsForClass } from "./sessions.js"
+import { listTutorials } from "./tutorials/tutorials.js"
+import { cleanupSessionsForClass } from "./sessions/sessions.js"
 import { classLog as log } from "./debug.js"
 
 const { classroom, enrollment, user, session, tutorialSession } = schema

@@ -2,19 +2,20 @@
   "name": "backend",
   "version": "0.1.0",
   "type": "module",
-  "main": "index.ts",
+  "main": "src/index.ts",
   "scripts": {
-    "dev": "LOG_LEVEL=debug tsx watch --env-file=../.env index.ts",
-    "build": "esbuild index.ts --bundle --platform=node --format=esm --target=node26 --packages=external --outfile=dist/index.js",
+    "dev": "LOG_LEVEL=debug tsx watch --env-file=../.env src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node26 --packages=external --outfile=dist/index.js",
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file=../.env db/migrate.ts",
+    "db:migrate": "tsx --env-file=../.env src/db/migrate.ts",
     "db:push": "drizzle-kit push",
     "cleanup": "tsx --env-file=../.env scripts/cleanup.ts",
     "cleanup:containers": "tsx --env-file=../.env scripts/cleanup.ts --containers",
     "cleanup:db": "tsx --env-file=../.env scripts/cleanup.ts --db",
-    "auth:generate": "npx @better-auth/cli@latest generate --config auth.ts -y",
-    "typecheck": "tsc --noEmit"
+    "auth:generate": "npx @better-auth/cli@latest generate --config src/auth.ts -y",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.17",
@@ -39,7 +40,8 @@
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.1",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
   },
   "packageManager": "pnpm@12.21.0",
   "engines": {

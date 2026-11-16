@@ -13,7 +13,7 @@ COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml 
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
     pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
 # vite.config.ts aliases these two paths from outside frontend/.
-COPY backend/compose-lint.ts /src/backend/compose-lint.ts
+COPY shared/ /src/shared/
 COPY docs/ /src/docs/
 COPY frontend/ ./
 RUN pnpm build
@@ -23,6 +23,7 @@ WORKDIR /src/backend
 COPY backend/package.json backend/pnpm-lock.yaml backend/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm \
     pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
+COPY shared/ /src/shared/
 COPY backend/ ./
 RUN pnpm build
 

@@ -15,10 +15,7 @@ export default defineConfig({
     alias: {
       "@": resolve(dirname(fileURLToPath(import.meta.url)), "./src"),
       "~": resolve(dirname(fileURLToPath(import.meta.url)), "./src"),
-      "@shared/compose-lint": resolve(
-        dirname(fileURLToPath(import.meta.url)),
-        "../backend/compose-lint.ts",
-      ),
+      "@shared": resolve(dirname(fileURLToPath(import.meta.url)), "../shared"),
       "@docs": resolve(dirname(fileURLToPath(import.meta.url)), "../docs"),
     },
   },

@@ -102,25 +102,60 @@ demoer/
 |       +-- lib/              API client and helpers
 |           +-- schemas/      Vendored Compose JSON Schema for the editor
 +-- backend/                  Node.js server
-|   +-- index.ts              HTTP, WebSocket, and route setup
-|   +-- docker.ts             Docker Engine and Compose control
-|   +-- sessions.ts           Session lifecycle and in-memory state
-|   +-- terminals.ts          Durable server-owned terminals
-|   +-- proxy.ts              Host-based reverse proxy
-|   +-- tutorials.ts          Reads tutorial content, from the database or disk
-|   +-- authoring.ts          Authoring REST routes and their limits
-|   +-- tutorial-store.ts     Database reads and writes for tutorials
-|   +-- tutorial-import.ts    Copies disk tutorials into the database
-|   +-- compose-mirror.ts     Writes compose text to disk and checks it
-|   +-- compose-lint.ts       Compose safety rules (shared with the frontend)
-|   +-- asset-types.ts        Image type detection for uploads
-|   +-- presence.ts           Who else has this tutorial open (SSE)
-|   +-- classes.ts            Classroom and enrollment logic
-|   +-- events.ts             In-memory activity event log
-|   +-- auth.ts               better-auth setup and role checks
-|   +-- db/
-|       +-- schema.ts         Drizzle schema
-|       +-- migrations/       SQL migrations
+|   +-- src/
+|   |   +-- index.ts          Command-line subcommands and startup
+|   |   +-- app.ts            Middleware, route registration, static files
+|   |   +-- server.ts         Listener, sweeps, WebSocket upgrade, shutdown
+|   |   +-- config.ts         Port, bind address, and the allowed origin
+|   |   +-- auth.ts           better-auth setup and role checks
+|   |   +-- permissions.ts    better-auth roles (copied in the frontend)
+|   |   +-- admin-bootstrap.ts  First admin account and password links
+|   |   +-- classes.ts        Classroom and enrollment logic
+|   |   +-- usernames.ts      Invite codes and student display names
+|   |   +-- events.ts         Activity event log
+|   |   +-- tracking.ts       Per-class record of tutorial starts
+|   |   +-- debug.ts          pino loggers
+|   |   +-- types.ts          Backend-only types; re-exports shared/types.ts
+|   |   +-- routes/
+|   |   |   +-- sessions.ts   Session REST routes and their SSE streams
+|   |   |   +-- ws.ts         Terminal and container-exec WebSockets
+|   |   |   +-- classes.ts    Class REST routes
+|   |   |   +-- tutorials.ts  Reader routes for tutorials and their images
+|   |   |   +-- authoring.ts  Authoring REST routes and their limits
+|   |   |   +-- admin.ts      Status, events, and container logs
+|   |   |   +-- me.ts         The caller's account and capabilities
+|   |   +-- http/
+|   |   |   +-- context.ts    Hono app and request variable types
+|   |   |   +-- client-key.ts Client address behind trusted proxies
+|   |   |   +-- rate-limit.ts In-memory rate limiter
+|   |   |   +-- sse.ts        Wake latch for SSE loops
+|   |   +-- sessions/
+|   |   |   +-- sessions.ts   Session lifecycle and in-memory state
+|   |   |   +-- docker.ts     Docker Engine and Compose control
+|   |   |   +-- terminals.ts  Durable server-owned terminals
+|   |   |   +-- proxy.ts      Host-based reverse proxy
+|   |   |   +-- launch-progress.ts  Launch progress channels
+|   |   |   +-- status.ts     Host, Docker, and session status for admins
+|   |   +-- tutorials/
+|   |   |   +-- tutorials.ts  Reads tutorial content, from the database or disk
+|   |   |   +-- tutorial-store.ts   Database reads and writes for tutorials
+|   |   |   +-- tutorial-import.ts  Copies disk tutorials into the database
+|   |   |   +-- compose-mirror.ts   Writes compose text to disk and checks it
+|   |   |   +-- asset-types.ts      Image type detection for uploads
+|   |   |   +-- presence.ts   Who else has this tutorial open (SSE)
+|   |   +-- db/
+|   |       +-- index.ts      Database connection
+|   |       +-- schema.ts     Drizzle schema
+|   |       +-- migrate.ts    Applies migrations (`pnpm db:migrate`)
+|   +-- db/migrations/        SQL migrations
+|   +-- scripts/cleanup.ts    Removes leftover session containers and rows
+|   +-- test/                 Vitest tests
++-- shared/                   Imported by both the backend and the frontend
+|   +-- compose-lint.ts       Compose safety rules
+|   +-- types.ts              Types for API responses
++-- deploy/                   Compose file, Traefik config, and entrypoint
++-- docs/                     Guides for tutorial authors
++-- scripts/                  Maintenance scripts, run by hand
 +-- content/                  Tutorial content on disk (not tracked in git)
     +-- <slug>/
         +-- config.yml        Tutorial metadata

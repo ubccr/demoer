@@ -13,11 +13,11 @@ import {
   startSessionContainers,
 } from "./docker.js"
 import { killSessionTerminals } from "./terminals.js"
-import { db, schema } from "./db/index.js"
-import { markTutorialEnded } from "./tracking.js"
-import { recordEvent } from "./events.js"
-import { sessionLog as log } from "./debug.js"
-import type { PendingSession, ExposedPort, SessionStatusValue } from "./types.js"
+import { db, schema } from "../db/index.js"
+import { markTutorialEnded } from "../tracking.js"
+import { recordEvent } from "../events.js"
+import { sessionLog as log } from "../debug.js"
+import type { PendingSession, ExposedPort, SessionStatusValue } from "../types.js"
 
 export type { PendingSession, SessionStatusValue }
 

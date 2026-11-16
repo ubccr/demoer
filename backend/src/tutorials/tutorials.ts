@@ -1,7 +1,7 @@
 import fs from "fs"
 import path from "path"
 import yaml from "js-yaml"
-import { tutorialsLog as log } from "./debug.js"
+import { tutorialsLog as log } from "../debug.js"
 import {
   getDbTutorialBySlug,
   listDbTutorials,
@@ -9,7 +9,7 @@ import {
   toTutorialWithPages,
 } from "./tutorial-store.js"
 import { ensureComposeMirrored } from "./compose-mirror.js"
-import type { TutorialMeta, TutorialWithPages, TutorialSessionInfo } from "./types.js"
+import type { TutorialMeta, TutorialWithPages, TutorialSessionInfo } from "../types.js"
 
 export type { TutorialMeta, TutorialWithPages, TutorialSessionInfo }
 

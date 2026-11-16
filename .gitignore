@@ -2,11 +2,9 @@ node_modules
 .env
 !.env.example
 *.db*
-content/*/*
+content/*
+!content/README.md
 .claude
-cli
-content
 .fallow
 dist/
-frontend/dist/
 deploy/.env

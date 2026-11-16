@@ -1,16 +1,16 @@
 import os from "node:os"
 import { inArray, eq } from "drizzle-orm"
 import { docker, sessionIdFromProject } from "./docker.js"
-import { db, schema } from "./db/index.js"
+import { db, schema } from "../db/index.js"
 import { getSessionSlug, isSessionActive, getSessionOwner } from "./sessions.js"
-import { dockerLog as log } from "./debug.js"
+import { dockerLog as log } from "../debug.js"
 import type {
   ContainerStatus,
   SessionStatus,
   HostStatus,
   DockerStatus,
   StatusResponse,
-} from "./types.js"
+} from "../types.js"
 
 const PROJECT_LABEL = "com.docker.compose.project"
 const SERVICE_LABEL = "com.docker.compose.service"
