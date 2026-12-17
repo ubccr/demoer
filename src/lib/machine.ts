@@ -1,0 +1,65 @@
+import { useSyncExternalStore } from "react";
+import { checkSupport, createKernel, resetHttpDisk } from "unkernel/web";
+import { config } from "./config";
+
+export type Kernel = Awaited<ReturnType<typeof createKernel>>;
+export type Phase = "off" | "busy" | "on" | "fault";
+
+export interface Machine {
+  phase: Phase;
+  status: string;
+  vm?: Kernel;
+  unsupported?: string[];
+}
+
+// The IndexedDB store that keeps the visitor's writes on top of disk.img.
+const DISK_STORE = "demoer-disk";
+const image = (name: string) => new URL(`/_demoer/images/${name}`, location.href).href;
+
+let machine: Machine = { phase: "off", status: "" };
+const listeners = new Set<() => void>();
+
+function update(next: Partial<Machine>) {
+  machine = { ...machine, ...next };
+  for (const listener of listeners) listener();
+}
+
+export function useMachine() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => machine,
+  );
+}
+
+export async function start() {
+  const started = performance.now();
+  const seconds = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
+  try {
+    const support = await checkSupport();
+    if (!support.ok) {
+      update({ phase: "fault", status: "This browser can't run the machine.", unsupported: support.problems });
+      return;
+    }
+    update({ phase: "busy", status: "Booting the kernel…" });
+    const vm = await createKernel({
+      worker: true,
+      memoryMiB: config.memoryMiB,
+      distro: image("debian.erofs"),
+      disks: [{ kind: "http", url: image("disk.img"), persist: DISK_STORE }],
+    });
+    await vm.exec("true");
+    const kernelUp = seconds();
+    update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm });
+  } catch (err) {
+    update({ phase: "fault", status: `The machine failed to start: ${err instanceof Error ? err.message : err}` });
+  }
+}
+
+export async function reset() {
+  await machine.vm?.stop();
+  await resetHttpDisk(DISK_STORE);
+  location.reload();
+}

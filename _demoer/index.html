@@ -10,31 +10,9 @@
       applyTheme();
       dark.addEventListener("change", applyTheme);
     </script>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </head>
-  <body class="grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-background text-foreground">
-    <header class="flex items-center gap-3 border-b px-4 py-2.5">
-      <h1 id="title" class="text-base font-semibold tracking-tight"></h1>
-      <span id="state" class="badge" data-variant="outline" data-state="off"><span class="dot"></span><span id="state-text">Off</span></span>
-      <span id="status" class="truncate text-sm text-muted-foreground"></span>
-      <button id="reset" type="button" class="btn ms-auto" data-variant="outline" data-size="sm" disabled><i data-lucide="rotate-ccw"></i>Reset</button>
-    </header>
-
-    <main id="split" class="resizable">
-      <section class="grid grid-rows-[minmax(0,1fr)_auto]">
-        <div id="guide" class="overflow-y-auto px-6 py-6">
-          <article id="page" class="typeset mx-auto max-w-[68ch] text-sm"></article>
-        </div>
-        <nav class="flex items-center justify-between gap-2 border-t px-4 py-2">
-          <button id="prev" type="button" class="btn" data-variant="ghost" data-size="sm"><i data-lucide="chevron-left"></i>Previous</button>
-          <span id="page-count" class="text-sm text-muted-foreground tabular-nums"></span>
-          <button id="next" type="button" class="btn" data-variant="ghost" data-size="sm">Next<i data-lucide="chevron-right"></i></button>
-        </nav>
-      </section>
-      <div role="separator" tabindex="0" aria-label="Resize the panes" aria-valuenow="40" aria-valuemin="20" aria-valuemax="75"></div>
-      <section id="workspace" class="tabs workspace">
-        <nav role="tablist" data-variant="line" class="border-b px-2"></nav>
-      </section>
-    </main>
+  <body>
+    <div id="root"></div>
   </body>
 </html>
