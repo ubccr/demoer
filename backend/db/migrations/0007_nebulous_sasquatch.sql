@@ -1,1 +1,0 @@
-ALTER TABLE `class` ADD `join_open` integer DEFAULT true NOT NULL;

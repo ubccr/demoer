@@ -1,5 +1,0 @@
-title: Echo demo
-description: An HTTP, HTTPS and WebSocket service behind the reverse proxy, for the end-to-end tests.
-difficulty: beginner
-tags: [e2e]
-primary: echo

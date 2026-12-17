@@ -1,1 +1,0 @@
-ALTER TABLE `user` ADD `disabled` integer DEFAULT true NOT NULL;
