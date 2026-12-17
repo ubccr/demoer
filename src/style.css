@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@import "basecoat-css";
+@import "basecoat-css/typeset";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+}
+
+#state .dot {
+  @apply size-1.5 rounded-full bg-muted-foreground;
+}
+#state[data-state="busy"] .dot {
+  @apply animate-pulse bg-amber-500;
+}
+#state[data-state="on"] .dot {
+  @apply bg-emerald-500;
+}
+#state[data-state="fault"] .dot {
+  @apply bg-destructive;
+}
+
+.workspace {
+  @apply grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-0;
+}
+.workspace > [role="tabpanel"] {
+  @apply min-h-0;
+}
+.term-panel {
+  @apply h-full bg-[#09090b] p-2;
+}
+.term-panel > div {
+  @apply h-full;
+}
+.term-panel .xterm-viewport {
+  @apply bg-transparent!;
+}
+
+#page pre {
+  @apply relative;
+}
+#page pre > .copy {
+  @apply absolute end-1.5 top-1.5 text-zinc-400 opacity-0 transition-opacity hover:text-zinc-100;
+}
+#page pre:hover > .copy,
+#page pre > .copy:focus-visible {
+  @apply opacity-100;
+}
+
+#page .markdown-alert {
+  @apply my-4 border-s-4 py-1 ps-4;
+  border-color: var(--alert-color);
+}
+#page .markdown-alert-title {
+  @apply my-1 flex items-center gap-2 font-medium;
+  color: var(--alert-color);
+}
+#page .markdown-alert-title svg {
+  @apply fill-current;
+}
+#page .markdown-alert-note {
+  --alert-color: var(--color-blue-600);
+}
+#page .markdown-alert-tip {
+  --alert-color: var(--color-emerald-600);
+}
+#page .markdown-alert-important {
+  --alert-color: var(--color-violet-600);
+}
+#page .markdown-alert-warning {
+  --alert-color: var(--color-amber-600);
+}
+#page .markdown-alert-caution {
+  --alert-color: var(--color-red-600);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #state[data-state="busy"] .dot {
+    @apply animate-none;
+  }
+}
