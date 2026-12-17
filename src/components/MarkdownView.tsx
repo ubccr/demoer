@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { type ComponentPropsWithoutRef, useRef, useState } from "react";
+import { Children, type ComponentPropsWithoutRef, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeExternalLinks from "rehype-external-links";
 import remarkGfm from "remark-gfm";
@@ -45,6 +45,14 @@ export function MarkdownView({ children }: { children: string }) {
         rehypePlugins={[[rehypeExternalLinks, { target: "_blank", rel: ["noopener", "noreferrer"] }]]}
         components={{
           pre: CodeBlock,
+          // remark-github-blockquote-alert upper-cases the alert type ("TIP"), where GitHub shows "Tip".
+          p: ({ node: _node, className, children, ...props }) => (
+            <p className={className} {...props}>
+              {className === "markdown-alert-title"
+                ? Children.map(children, (c) => (typeof c === "string" ? c.charAt(0) + c.slice(1).toLowerCase() : c))
+                : children}
+            </p>
+          ),
           img: ({ src, node: _node, ...props }) => <img src={typeof src === "string" ? assetUrl(src) : src} {...props} />,
         }}
       >

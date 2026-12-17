@@ -1,14 +1,18 @@
 import { useSyncExternalStore } from "react";
 import { checkSupport, createKernel, resetHttpDisk } from "unkernel/web";
 import { config } from "./config";
+import { connectServiceWorker, waitForApp } from "./proxy";
 
 export type Kernel = Awaited<ReturnType<typeof createKernel>>;
 export type Phase = "off" | "busy" | "on" | "fault";
+/** "unreachable" means the page has no service worker to carry the app's requests. */
+export type AppState = "waiting" | "ready" | "unreachable";
 
 export interface Machine {
   phase: Phase;
   status: string;
   vm?: Kernel;
+  app: AppState;
   unsupported?: string[];
 }
 
@@ -16,7 +20,7 @@ export interface Machine {
 const DISK_STORE = "demoer-disk";
 const image = (name: string) => new URL(`/_demoer/images/${name}`, location.href).href;
 
-let machine: Machine = { phase: "off", status: "" };
+let machine: Machine = { phase: "off", status: "", app: "waiting" };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<Machine>) {
@@ -44,6 +48,10 @@ export async function start() {
       return;
     }
     update({ phase: "busy", status: "Booting the kernel…" });
+    let booted!: (vm: Kernel) => void;
+    const vmReady = new Promise<Kernel>((resolve) => (booted = resolve));
+    const proxied = config.app ? connectServiceWorker(vmReady, config.app.port) : Promise.resolve(false);
+
     const vm = await createKernel({
       worker: true,
       memoryMiB: config.memoryMiB,
@@ -51,8 +59,16 @@ export async function start() {
       disks: [{ kind: "http", url: image("disk.img"), persist: DISK_STORE }],
     });
     await vm.exec("true");
+    booted(vm);
     const kernelUp = seconds();
-    update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm });
+
+    if (config.app && (await proxied)) {
+      update({ status: `Kernel up in ${kernelUp}, starting ${config.app.title}…`, vm });
+      await waitForApp(vm, config.app.port, config.app.path);
+      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready" });
+    } else {
+      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm, app: config.app ? "unreachable" : "waiting" });
+    }
   } catch (err) {
     update({ phase: "fault", status: `The machine failed to start: ${err instanceof Error ? err.message : err}` });
   }

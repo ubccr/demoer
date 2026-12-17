@@ -1,0 +1,79 @@
+import { ExternalLinkIcon, RotateCwIcon } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { Button } from "~/components/ui/button";
+import type { AppConfig } from "~/lib/config";
+import { useMachine } from "~/lib/machine";
+
+export function Preview({ app }: { app: AppConfig }) {
+  const { app: state } = useMachine();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [src, setSrc] = useState(app.path);
+  const [draft, setDraft] = useState(app.path);
+
+  const currentPath = () => {
+    const location = frame.current?.contentWindow?.location;
+    return location ? location.pathname + location.search + location.hash : draft;
+  };
+  const go = (path: string) => {
+    const next = path.startsWith("/") ? path : `/${path}`;
+    setDraft(next);
+    if (next === src) frame.current?.contentWindow?.location.replace(next);
+    else setSrc(next);
+  };
+
+  if (state === "unreachable") {
+    return (
+      <Notice title={`${app.title} can't be shown here`}>
+        The page reaches {app.title} through a service worker, and browsers only allow those on <code>localhost</code> or over HTTPS. Open the demo from one
+        of those.
+      </Notice>
+    );
+  }
+  if (state === "waiting") {
+    return <Notice title={`Waiting for ${app.title}`}>It appears here once it answers on port {app.port} inside the machine.</Notice>;
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <form
+        className="flex items-center gap-1 border-b px-2 py-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(draft);
+        }}
+      >
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Reload" title="Reload" onClick={() => frame.current?.contentWindow?.location.reload()}>
+          <RotateCwIcon />
+        </Button>
+        <label className="flex h-7 min-w-0 flex-1 items-center rounded-md border bg-muted/40 font-mono text-xs transition-[box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+          <span className="ps-2.5 text-muted-foreground select-none" title={`Port ${app.port} inside the machine`}>
+            :{app.port}
+          </span>
+          <input
+            aria-label="Path"
+            spellCheck={false}
+            className="h-full min-w-0 flex-1 bg-transparent pe-2.5 outline-none"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
+        <Button type="button" variant="ghost" size="sm" onClick={() => window.open(currentPath(), "_blank")}>
+          <ExternalLinkIcon />
+          Open in new tab
+        </Button>
+      </form>
+      <iframe ref={frame} title={app.title} src={src} className="min-h-0 flex-1 bg-white" onLoad={() => setDraft(currentPath())} />
+    </div>
+  );
+}
+
+function Notice({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="grid h-full place-items-center p-6">
+      <div className="max-w-sm space-y-1.5 text-center">
+        <h2 className="text-sm font-medium">{title}</h2>
+        <p className="text-sm text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">{children}</p>
+      </div>
+    </div>
+  );
+}

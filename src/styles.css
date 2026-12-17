@@ -99,6 +99,15 @@
   content: none;
 }
 
+/* Code blocks use the terminal's ink, so a command looks the same where it is read and where it is pasted. */
+.prose {
+  --tw-prose-pre-bg: #09090b;
+  --tw-prose-invert-pre-bg: #09090b;
+}
+.dark .prose pre {
+  @apply border;
+}
+
 /* The markup comes from remark-github-blockquote-alert, not JSX, so it is styled here. Unlayered so it wins over the typography plugin. */
 .prose .markdown-alert {
   --alert-accent: var(--muted-foreground);
