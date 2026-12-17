@@ -24,11 +24,19 @@ export async function connectServiceWorker(vm: Promise<Kernel>, port: number) {
       reply.postMessage({ ok: false, error: `Request to port ${port} failed: ${err instanceof Error ? err.message : err}` });
     }
   });
-  await sw.register("/sw.js", { scope: "/" });
-  await sw.ready;
-  if (!sw.controller) await new Promise((resolve) => sw.addEventListener("controllerchange", resolve, { once: true }));
-  sw.controller!.postMessage("vm-host");
+  const registration = await sw.register("/sw.js", { scope: "/", updateViaCache: "none" });
+  await registration.update();
+  (await activeWorker(registration)).postMessage("vm-host");
   return true;
+}
+
+// ready resolves with whichever worker is active, which may be an older version still in charge while the new one installs.
+async function activeWorker(registration: ServiceWorkerRegistration) {
+  for (;;) {
+    const pending = registration.installing ?? registration.waiting;
+    if (!pending && registration.active) return registration.active;
+    await new Promise((resolve) => (pending ?? registration).addEventListener(pending ? "statechange" : "updatefound", resolve, { once: true }));
+  }
 }
 
 export async function waitForApp(vm: Kernel, port: number, path: string) {

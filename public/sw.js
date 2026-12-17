@@ -36,8 +36,9 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(route(event));
 });
 
+// Only a top-level navigation falls back to the demo page: a frame that did would show the demo inside itself.
 async function navigate(req) {
-  if (!(await hostClient())) return Response.redirect("/_demoer/", 302);
+  if (req.destination === "document" && !(await hostClient())) return Response.redirect("/_demoer/", 302);
   return relay(req);
 }
 
@@ -51,7 +52,8 @@ async function route(event) {
 async function hostClient() {
   const byId = hostId && (await self.clients.get(hostId));
   if (byId) return byId;
-  const windows = await self.clients.matchAll({ type: "window" });
+  // The worker forgets hostId when the browser restarts it, and a hard-reloaded demo page is not controlled by it.
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   return windows.find((c) => isDemoer(new URL(c.url)));
 }
 
