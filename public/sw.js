@@ -4,6 +4,8 @@ const FORWARDED = ["accept", "accept-language", "authorization", "content-type",
 // The browser drops Set-Cookie from a constructed Response, and the guest's cookies live in the demo page's CookieJar instead.
 const DROPPED = ["set-cookie", "content-length", "transfer-encoding", "connection"];
 const SHIM = '<script src="/_demoer/ws-shim.js"></script>';
+// The page treats any worker that does not answer with this as stale and replaces it; it must match SW_VERSION in src/lib/proxy.ts.
+const VERSION = "demoer-sw/1";
 
 let hostId = null;
 
@@ -13,6 +15,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "version") event.ports[0].postMessage(VERSION);
   if (event.data === "vm-host") hostId = event.source.id;
   if (event.data?.type === "ws-open") {
     event.waitUntil(

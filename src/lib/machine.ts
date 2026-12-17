@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { checkSupport, createKernel, resetHttpDisk } from "unkernel/web";
 import { config } from "./config";
-import { connectServiceWorker, waitForApp } from "./proxy";
+import { connectServiceWorker, hasStaleWorker, resetServiceWorker, waitForApp } from "./proxy";
 
 export type Kernel = Awaited<ReturnType<typeof createKernel>>;
 export type Phase = "off" | "busy" | "on" | "fault";
@@ -46,6 +46,17 @@ export async function start() {
     if (!support.ok) {
       update({ phase: "fault", status: "This browser can't run the machine.", unsupported: support.problems });
       return;
+    }
+    // A stale worker can break even the kernel's image downloads, so it is replaced before booting, once per session so a failure cannot loop.
+    if (await hasStaleWorker()) {
+      if (!sessionStorage.getItem("demoer-sw-replaced")) {
+        sessionStorage.setItem("demoer-sw-replaced", "1");
+        update({ status: "Replacing an outdated service worker…" });
+        await resetServiceWorker();
+        return;
+      }
+    } else {
+      sessionStorage.removeItem("demoer-sw-replaced");
     }
     update({ phase: "busy", status: "Booting the kernel…" });
     let booted!: (vm: Kernel) => void;

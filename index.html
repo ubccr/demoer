@@ -2,10 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="refresh" content="0; url=/_demoer/" />
     <title>Demo</title>
+    <script>
+      if (window.top === window) location.replace("/_demoer/");
+    </script>
   </head>
-  <body>
-    <a href="/_demoer/">Open the demo</a>
+  <body style="font: 14px/1.5 system-ui, sans-serif; color: #71717a; max-width: 32rem; margin: 15vh auto; padding: 0 1.5rem">
+    <p>This request reached the web server instead of the machine. Reload the page, or <a href="/_demoer/">open the demo</a>.</p>
   </body>
 </html>

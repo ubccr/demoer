@@ -1,8 +1,9 @@
-import { ExternalLinkIcon, RotateCwIcon } from "lucide-react";
+import { ExternalLinkIcon, PlugZapIcon, RotateCwIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import type { AppConfig } from "~/lib/config";
 import { useMachine } from "~/lib/machine";
+import { resetServiceWorker } from "~/lib/proxy";
 
 export function Preview({ app }: { app: AppConfig }) {
   const { app: state } = useMachine();
@@ -30,7 +31,11 @@ export function Preview({ app }: { app: AppConfig }) {
     );
   }
   if (state === "waiting") {
-    return <Notice title={`Waiting for ${app.title}`}>It appears here once it answers on port {app.port} inside the machine.</Notice>;
+    return (
+      <Notice title={`Waiting for ${app.title}`} reconnect>
+        It appears here once it answers on port {app.port} inside the machine.
+      </Notice>
+    );
   }
 
   return (
@@ -61,18 +66,40 @@ export function Preview({ app }: { app: AppConfig }) {
           <ExternalLinkIcon />
           Open in new tab
         </Button>
+        <ReconnectButton iconOnly />
       </form>
       <iframe ref={frame} title={app.title} src={src} className="min-h-0 flex-1 bg-white" onLoad={() => setDraft(currentPath())} />
     </div>
   );
 }
 
-function Notice({ title, children }: { title: string; children: ReactNode }) {
+const RECONNECT_HINT = "Re-registers the service worker that carries the app's requests, then reloads the page. The machine restarts but keeps its files.";
+
+function ReconnectButton({ iconOnly = false }: { iconOnly?: boolean }) {
+  return (
+    <Button
+      type="button"
+      variant={iconOnly ? "ghost" : "outline"}
+      size={iconOnly ? "icon-sm" : "sm"}
+      aria-label="Reconnect"
+      title={RECONNECT_HINT}
+      onClick={resetServiceWorker}
+    >
+      <PlugZapIcon />
+      {!iconOnly && "Reconnect"}
+    </Button>
+  );
+}
+
+function Notice({ title, children, reconnect = false }: { title: string; children: ReactNode; reconnect?: boolean }) {
   return (
     <div className="grid h-full place-items-center p-6">
-      <div className="max-w-sm space-y-1.5 text-center">
-        <h2 className="text-sm font-medium">{title}</h2>
-        <p className="text-sm text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">{children}</p>
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <div className="space-y-1.5">
+          <h2 className="text-sm font-medium">{title}</h2>
+          <p className="text-sm text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">{children}</p>
+        </div>
+        {reconnect && <ReconnectButton />}
       </div>
     </div>
   );
