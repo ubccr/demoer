@@ -62,13 +62,18 @@ export async function start() {
     booted(vm);
     const kernelUp = seconds();
 
-    if (config.app && (await proxied)) {
-      update({ status: `Kernel up in ${kernelUp}, starting ${config.app.title}…`, vm });
-      await waitForApp(vm, config.app.port, config.app.path);
-      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready" });
-    } else {
-      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm, app: config.app ? "unreachable" : "waiting" });
+    if (!config.app) {
+      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm });
+      return;
     }
+    update({ status: `Kernel up in ${kernelUp}, connecting the ${config.app.title} tab…`, vm });
+    if (!(await proxied)) {
+      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "unreachable" });
+      return;
+    }
+    update({ status: `Kernel up in ${kernelUp}, starting ${config.app.title}…` });
+    await waitForApp(vm, config.app.port, config.app.path);
+    update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready" });
   } catch (err) {
     update({ phase: "fault", status: `The machine failed to start: ${err instanceof Error ? err.message : err}` });
   }
