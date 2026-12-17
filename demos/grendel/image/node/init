@@ -1,0 +1,30 @@
+#!/bin/busybox sh
+# The demo boot image's first process: a diskless node that gets its address from Grendel and reports the boot to it.
+# It then hands PID 1 to busybox init, which keeps a shell on the serial console and handles poweroff and reboot.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+
+arg() { sed -n "s/.*\b$1=\([^ ]*\).*/\1/p" /proc/cmdline; }
+name=$(arg grendel.host)
+complete=$(arg grendel.complete)
+hostname "${name:-node}"
+
+echo
+echo "== Booted the Grendel demo image on ${name:-an unknown node} =="
+ip link set lo up
+ip link set eth0 up
+if udhcpc -i eth0 -s /etc/udhcpc.script -q -f -n -t 5 -T 2 >/dev/null 2>&1; then
+  ip -4 -o addr show dev eth0 | awk '{print "== eth0 " $4 " from Grendel DHCP =="}'
+else
+  echo "== no DHCP answer on eth0 =="
+fi
+# unprovision=false records the boot but leaves the node set to provision, so it network boots again next time.
+if [ -n "$complete" ] && wget -q -O /dev/null --post-data= "$complete?unprovision=false"; then
+  echo "== reported the boot to Grendel =="
+fi
+echo "== type poweroff to shut the node down =="
+echo
+exec /bin/init

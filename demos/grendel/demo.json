@@ -1,0 +1,9 @@
+{
+  "title": "Grendel",
+  "memoryMiB": 2048,
+  "terminals": [
+    { "title": "Shell" },
+    { "title": "Server log", "command": ["tail", "-n", "50", "-F", "/var/log/grendel-demo.log"], "readOnly": true }
+  ],
+  "app": { "title": "Grendel", "port": 8000, "path": "/ui/" }
+}

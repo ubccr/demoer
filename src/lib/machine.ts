@@ -17,7 +17,8 @@ export interface Machine {
 }
 
 // The IndexedDB store that keeps the visitor's writes on top of disk.img.
-const DISK_STORE = "demoer-disk";
+// Named per demo, since demos served one after another from the same dev server share an origin.
+const DISK_STORE = `demoer-disk-${__DEMO__}`;
 const image = (name: string) => new URL(`/_demoer/images/${name}`, location.href).href;
 
 let machine: Machine = { phase: "off", status: "", app: "waiting" };
@@ -67,7 +68,7 @@ export async function start() {
       worker: true,
       memoryMiB: config.memoryMiB,
       distro: image("debian.erofs"),
-      disks: [{ kind: "http", url: image("disk.img"), persist: DISK_STORE }],
+      disks: [{ kind: "http", url: image(`${__DEMO__}/disk.img`), persist: DISK_STORE }],
     });
     await vm.exec("true");
     booted(vm);

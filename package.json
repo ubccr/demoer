@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "image": "node --experimental-wasm-jspi scripts/image.mjs",
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
+    "image": "node scripts/demoer.mjs image",
+    "dev": "node scripts/demoer.mjs dev",
+    "build": "node scripts/demoer.mjs build",
+    "preview": "node scripts/demoer.mjs preview",
     "test": "playwright test",
-    "shell": "node --experimental-wasm-jspi node_modules/unkernel/dist/cli.mjs --distro public/_demoer/images/debian.erofs --data public/_demoer/images/disk.img --snapshot --mem 1024"
+    "shell": "node scripts/demoer.mjs shell"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

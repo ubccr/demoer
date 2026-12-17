@@ -1,4 +1,4 @@
-import demo from "../../demo/demo.json";
+import demo from "@demo/demo.json";
 
 export interface TerminalConfig {
   title: string;

@@ -1,0 +1,288 @@
+[
+  {
+    "name": "cpn-d13-01",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-01.compute.example.org",
+        "ip": "10.64.13.11/16",
+        "mac": "0a:00:00:00:00:01"
+      },
+      {
+        "fqdn": "cpn-d13-01-bmc.mgmt.example.org",
+        "ip": "10.65.13.11/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d13-02",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-02.compute.example.org",
+        "ip": "10.64.13.12/16",
+        "mac": "0a:00:00:00:00:02"
+      },
+      {
+        "fqdn": "cpn-d13-02-bmc.mgmt.example.org",
+        "ip": "10.65.13.12/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d13-03",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-03.compute.example.org",
+        "ip": "10.64.13.13/16",
+        "mac": "0a:00:00:00:00:03"
+      },
+      {
+        "fqdn": "cpn-d13-03-bmc.mgmt.example.org",
+        "ip": "10.65.13.13/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d13-04",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-04.compute.example.org",
+        "ip": "10.64.13.14/16",
+        "mac": "0a:00:00:00:00:04"
+      },
+      {
+        "fqdn": "cpn-d13-04-bmc.mgmt.example.org",
+        "ip": "10.65.13.14/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d13-05",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-05.compute.example.org",
+        "ip": "10.64.13.15/16",
+        "mac": "0a:00:00:00:00:05"
+      },
+      {
+        "fqdn": "cpn-d13-05-bmc.mgmt.example.org",
+        "ip": "10.65.13.15/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d13-06",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute",
+      "ib"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d13-06.compute.example.org",
+        "ip": "10.64.13.16/16",
+        "mac": "0a:00:00:00:00:06"
+      },
+      {
+        "fqdn": "cpn-d13-06-bmc.mgmt.example.org",
+        "ip": "10.65.13.16/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-01",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-01.compute.example.org",
+        "ip": "10.64.14.11/16",
+        "mac": "0a:00:00:00:00:07"
+      },
+      {
+        "fqdn": "cpn-d14-01-bmc.mgmt.example.org",
+        "ip": "10.65.14.11/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-02",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-02.compute.example.org",
+        "ip": "10.64.14.12/16",
+        "mac": "0a:00:00:00:00:08"
+      },
+      {
+        "fqdn": "cpn-d14-02-bmc.mgmt.example.org",
+        "ip": "10.65.14.12/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-03",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-03.compute.example.org",
+        "ip": "10.64.14.13/16",
+        "mac": "0a:00:00:00:00:09"
+      },
+      {
+        "fqdn": "cpn-d14-03-bmc.mgmt.example.org",
+        "ip": "10.65.14.13/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-04",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-04.compute.example.org",
+        "ip": "10.64.14.14/16",
+        "mac": "0a:00:00:00:00:0a"
+      },
+      {
+        "fqdn": "cpn-d14-04-bmc.mgmt.example.org",
+        "ip": "10.65.14.14/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-05",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-05.compute.example.org",
+        "ip": "10.64.14.15/16",
+        "mac": "0a:00:00:00:00:0b"
+      },
+      {
+        "fqdn": "cpn-d14-05-bmc.mgmt.example.org",
+        "ip": "10.65.14.15/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "cpn-d14-06",
+    "provision": true,
+    "boot_image": "demo-busybox",
+    "tags": [
+      "compute"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "cpn-d14-06.compute.example.org",
+        "ip": "10.64.14.16/16",
+        "mac": "0a:00:00:00:00:0c"
+      },
+      {
+        "fqdn": "cpn-d14-06-bmc.mgmt.example.org",
+        "ip": "10.65.14.16/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "srv-a01-01",
+    "provision": false,
+    "boot_image": "rocky9-live",
+    "tags": [
+      "storage"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "srv-a01-01.example.org",
+        "ip": "10.64.1.11/16",
+        "mac": "0a:00:00:00:01:01"
+      },
+      {
+        "fqdn": "srv-a01-01-bmc.mgmt.example.org",
+        "ip": "10.65.1.11/16",
+        "bmc": true
+      }
+    ]
+  },
+  {
+    "name": "srv-a01-02",
+    "provision": false,
+    "boot_image": "rocky9-live",
+    "tags": [
+      "storage"
+    ],
+    "interfaces": [
+      {
+        "fqdn": "srv-a01-02.example.org",
+        "ip": "10.64.1.12/16",
+        "mac": "0a:00:00:00:01:02"
+      },
+      {
+        "fqdn": "srv-a01-02-bmc.mgmt.example.org",
+        "ip": "10.65.1.12/16",
+        "bmc": true
+      }
+    ]
+  }
+]

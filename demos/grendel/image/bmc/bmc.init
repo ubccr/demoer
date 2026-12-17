@@ -1,0 +1,41 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          grendel-bmc
+# Required-Start:    grendel
+# Required-Stop:
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Redfish and IPMI BMCs for the Grendel demo nodes
+### END INIT INFO
+
+PIDFILE=/run/grendel-bmc.pid
+# The same log as Grendel's, so BMC requests show next to the DHCP and boot requests they lead to.
+LOG=/var/log/grendel-demo.log
+
+case "$1" in
+  start)
+    touch "$LOG"
+    start-stop-daemon --start --background --make-pidfile --pidfile "$PIDFILE" --output "$LOG" \
+      --exec /usr/bin/python3 -- -u /usr/local/lib/grendel-demo/bmc.py
+    mkdir -p /var/lib/grendel-demo/ipmi
+    for conf in /etc/grendel-demo/ipmi/*.conf; do
+      node=$(basename "$conf" .conf)
+      start-stop-daemon --start --background --make-pidfile --pidfile "/run/grendel-ipmi-$node.pid" --output /var/log/grendel-ipmi.log \
+        --exec /usr/bin/ipmi_sim -- -n -c "$conf" -f /etc/ipmi/ipmisim1.emu -s /var/lib/grendel-demo/ipmi
+    done
+    ;;
+  stop)
+    start-stop-daemon --stop --pidfile "$PIDFILE" --remove-pidfile --retry 5
+    for pidfile in /run/grendel-ipmi-*.pid; do
+      [ -f "$pidfile" ] && start-stop-daemon --stop --pidfile "$pidfile" --remove-pidfile --retry 5
+    done
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  *)
+    echo "usage: $0 {start|stop|restart}" >&2
+    exit 1
+    ;;
+esac

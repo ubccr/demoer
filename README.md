@@ -2,21 +2,23 @@
 
 Demoer turns an application into a hands-on tutorial that runs entirely in the visitor's browser. The page shows your instructions beside a real Linux machine: terminals, and your app's web interface in a tab. The machine is [unkernel](https://github.com/pithings/unkernel), Linux compiled to WebAssembly, so there is no server to run: the built site is static files.
 
-One copy of this repository makes one demo. To host several, build each one and serve them side by side (see [Hosting](#hosting)).
+Each folder in `demos/` is one demo, and every command takes its name. Each demo builds to its own static site, so several can be served side by side (see [Hosting](#hosting)).
+
+| Demo | Shows |
+| --- | --- |
+| [`nginx`](demos/nginx) | A web server. Small enough to read in a minute; start a new demo from it. |
+| [`grendel`](demos/grendel) | [Grendel](https://github.com/ubccr/grendel) provisioning a cluster of QEMU nodes, with Redfish and IPMI BMCs. Run `sh demos/grendel/image/build-bin.sh` once before its image; it needs Go, Docker and an arm64 C toolchain. |
 
 ## Make a demo
 
-1. Create a repository from this template, or copy it.
-2. `pnpm install` (Node 24 or later).
-3. Edit `demo/`, the only folder a demo normally changes.
-4. `pnpm run image` to build the machine's disk, then `pnpm run dev` and open http://localhost:5173/.
+1. `pnpm install` (Node 24 or later).
+2. Copy `demos/nginx` to `demos/<name>` and edit it.
+3. `pnpm run image <name>` to build the machine's disk, then `pnpm run dev <name>` and open http://localhost:5173/.
 
-The example in `demo/` serves a page with nginx. It is small enough to read in a minute and shows each part.
-
-## The demo folder
+## A demo's folder
 
 ```
-demo/
+demos/<name>/
   demo.json         title, memory, terminals and the app
   pages/1.md …      the instructions, one file per page
   image/setup.sh    builds the machine's disk
@@ -49,7 +51,7 @@ Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lis
 
 ### `image/setup.sh`
 
-`pnpm run image` boots unkernel's Debian 13 (arm64) machine under Node with an empty disk, mounts `demo/image` read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk.
+`pnpm run image <name>` boots unkernel's Debian 13 (arm64) machine under Node with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk.
 
 Things to know when writing it:
 
@@ -57,24 +59,26 @@ Things to know when writing it:
 - Packages try to start their services as they install. Write an `/usr/sbin/policy-rc.d` that exits 101 first, and remove it at the end, as the example does.
 - The kernel has no IPv6. Remove `listen [::]` lines and similar from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
-- `pnpm run shell` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser.
+- `pnpm run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `pnpm run image` | Builds `public/_demoer/images/disk.img`, and copies `debian.erofs`, the read-only system, beside it. unkernel downloads that once into `~/.cache/unkernel`. |
-| `pnpm run dev` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
-| `pnpm run build` | Writes the site to `dist/`. |
-| `pnpm run preview` | Serves `dist/` at http://localhost:4173/. |
-| `pnpm run test` | Builds, then runs the end-to-end tests in Chromium and WebKit. Needs `pnpm exec playwright install chromium webkit` once. |
-| `pnpm run shell` | Boots the built disk in your terminal. |
+| `pnpm run image <name>` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
+| `pnpm run dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
+| `pnpm run build <name>` | Writes the site to `dist/<name>/`. |
+| `pnpm run preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
+| `pnpm run shell <name>` | Boots the built disk in your terminal. |
+| `pnpm run test` | Builds the nginx demo, then runs the end-to-end tests in Chromium and WebKit. Needs `pnpm exec playwright install chromium webkit` once. |
+
+The name can be left out when `demos/` holds a single demo. Arguments after it go to the tool, as in `pnpm run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
 
 Service workers only run on `localhost` or over HTTPS. When the dev server runs on another machine, reach it through an SSH tunnel (`ssh -L 5173:localhost:5173 host`) rather than by its address, or the app tab cannot connect.
 
 ## Hosting
 
-`dist/` is static and works from any web server that:
+Each `dist/<name>/` is static and works from any web server that:
 
 - answers HTTP Range requests, since the disk is read in pieces as the machine needs them;
 - sends an ETag or Last-Modified that only changes when the file does;
@@ -82,9 +86,9 @@ Service workers only run on `localhost` or over HTTPS. When the dev server runs 
 
 No COOP or COEP headers are needed.
 
-The disk image is a sparse 4 GiB file with a few hundred MiB of data. The build keeps its holes, so `dist/` is about the size of the data. Copy it with a tool that does too, and that keeps file times, such as `rsync -aS dist/ server:/srv/demos/nginx/`.
+The disk image is a sparse 4 GiB file with a few hundred MiB of data. The build keeps its holes, so a built demo is about the size of its data. Copy it with a tool that does too, and that keeps file times, such as `rsync -aS dist/ server:/srv/demos/`.
 
-[`deploy/nginx.conf`](deploy/nginx.conf) serves one demo per subdomain from `/srv/demos/<name>/`, with a wildcard certificate.
+[`deploy/nginx.conf`](deploy/nginx.conf) serves each demo on its own subdomain, `<name>.demos.example.org` from `/srv/demos/<name>/`, with a wildcard certificate.
 
 Visitors' changes to the machine are kept in their browser, tied to the image's URL, size and ETag. Deploying a new image clears them, so everyone starts from the new image. An ETag that changes on its own, as on servers behind a load balancer with different file times, clears them too.
 

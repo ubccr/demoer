@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
-if (!existsSync("public/_demoer/images/disk.img")) throw new Error("No disk image: run pnpm run image first.");
+if (!existsSync("public/_demoer/images/nginx/disk.img")) throw new Error("No disk image for the nginx demo the tests use: run pnpm run image nginx first.");
 
 export default defineConfig({
   testDir: "test",
@@ -12,5 +12,5 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: { command: "pnpm run build && pnpm run preview --port 4173 --strictPort", url: "http://localhost:4173/_demoer/", reuseExistingServer: false },
+  webServer: { command: "pnpm run build nginx && pnpm run preview nginx --port 4173 --strictPort", url: "http://localhost:4173/_demoer/", reuseExistingServer: false },
 });
