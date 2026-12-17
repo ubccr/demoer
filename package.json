@@ -1,0 +1,30 @@
+{
+  "name": "demoer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "image": "node --experimental-wasm-jspi scripts/image.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test",
+    "shell": "node --experimental-wasm-jspi node_modules/unkernel/dist/cli.mjs --distro public/_demoer/images/debian.erofs --data public/_demoer/images/disk.img --snapshot --mem 1024"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "basecoat-css": "^1.4.7",
+    "lucide": "^1.94.0",
+    "marked": "^18.4.2",
+    "marked-alert": "^2.1.2",
+    "unkernel": "0.3.0-261130-3ef745b"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.4"
+  }
+}

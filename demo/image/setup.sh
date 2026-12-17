@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs as root inside the unkernel Debian guest (npm run image), with demo/image mounted read-only at /mnt/src.
+set -eu
+
+# Package scripts would start their services in the build VM; they start when the demo boots instead.
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends nginx-light curl >/dev/null
+
+# The unkernel kernel has no IPv6, and nginx refuses to start when a listen socket fails.
+sed -i '/listen \[::\]/d' /etc/nginx/sites-available/default
+nginx -t
+
+install -m 644 /mnt/src/index.html /var/www/html/index.html
+rm -f /var/www/html/index.nginx-debian.html
+chown -R user:user /var/www/html
+usermod -aG adm user
+
+update-rc.d nginx defaults >/dev/null
+rm /usr/sbin/policy-rc.d

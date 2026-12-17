@@ -1,0 +1,9 @@
+{
+  "title": "Nginx",
+  "memoryMiB": 1024,
+  "terminals": [
+    { "title": "Shell" },
+    { "title": "Access log", "command": ["tail", "-n", "50", "-F", "/var/log/nginx/access.log"], "readOnly": true }
+  ],
+  "app": { "title": "Site", "port": 80, "path": "/" }
+}
