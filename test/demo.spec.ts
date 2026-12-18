@@ -51,6 +51,22 @@ test("pages follow the hash", async ({ page }) => {
   await page.getByRole("button", { name: "Previous" }).click();
   await expect(page).toHaveURL(/#1$/);
   await expect(guide.locator("h1")).toHaveText("Nginx web server");
+
+  await page.getByRole("button", { name: "Contents" }).click();
+  const items = page.getByRole("menuitem");
+  const last = (await items.count()) - 1;
+  const title = (await items.nth(last).innerText()).replace(/^\d+\s*/, "");
+  await items.nth(last).click();
+  await expect(page).toHaveURL(new RegExp(`#${last + 1}$`));
+  await expect(guide.locator("h1")).toHaveText(title);
+});
+
+test("explains that the demo runs in the browser", async ({ page }) => {
+  await page.goto("/_demoer/");
+  await page.getByRole("button", { name: "About this demo" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("runs in your browser");
+  await expect(dialog.getByRole("link", { name: "unkernel" })).toHaveAttribute("href", "https://github.com/pithings/unkernel");
 });
 
 test("moves a tab to another panel without restarting it, and keeps the layout", async ({ page }) => {

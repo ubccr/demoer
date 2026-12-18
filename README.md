@@ -47,7 +47,7 @@ demos/<name>/
 
 ### Pages
 
-Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lists, and alerts such as `> [!TIP]`. Code blocks get a copy button. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
+Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lists, and alerts such as `> [!TIP]`. Each page's first `#` heading is its title in the guide's contents menu, and `[text](#3)` links to page 3. Code blocks get a copy button. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
 
 ### `image/setup.sh`
 

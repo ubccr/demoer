@@ -82,6 +82,8 @@ def serve(address):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.WARNING)
+    # The mockup logs every request with its headers, Authorization included, at INFO; the handler's log_message keeps one line per request.
+    rms.logger.setLevel(logging.WARNING)
     for address in nodes:
         threading.Thread(target=serve, args=(address,), daemon=True).start()
     print(f"Redfish BMCs for {len(nodes)} nodes on port 80 of {', '.join(nodes)}", flush=True)

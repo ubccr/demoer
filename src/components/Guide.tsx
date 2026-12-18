@@ -1,8 +1,9 @@
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { MarkdownView } from "~/components/MarkdownView";
 import { Button } from "~/components/ui/button";
-import { pages } from "~/lib/pages";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import { pages, titles } from "~/lib/pages";
 
 function usePageNumber() {
   const hash = useSyncExternalStore(
@@ -33,9 +34,23 @@ export function Guide() {
           <ChevronLeftIcon />
           Previous
         </Button>
-        <span className="text-sm text-muted-foreground tabular-nums">
-          {page} of {pages.length}
-        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="text-muted-foreground tabular-nums" aria-label="Contents" />}>
+            {page} of {pages.length}
+            <ChevronsUpDownIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="center" className="w-72">
+            <DropdownMenuGroup>
+              {titles.map((title, i) => (
+                <DropdownMenuItem key={i} onClick={() => (location.hash = String(i + 1))}>
+                  <span className="w-4 text-end text-muted-foreground tabular-nums">{i + 1}</span>
+                  <span className="flex-1 truncate">{title}</span>
+                  {i + 1 === page && <CheckIcon />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button variant="ghost" size="sm" disabled={page === pages.length} onClick={() => (location.hash = String(page + 1))}>
           Next
           <ChevronRightIcon />

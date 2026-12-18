@@ -1,6 +1,7 @@
 import { ArrowLeftRightIcon, LayoutPanelLeftIcon, PanelBottomIcon, RotateCcwIcon, Undo2Icon } from "lucide-react";
 import { type RefObject } from "react";
 import { useWorkspaceRef, type WorkspaceImperativeHandle } from "react-resizable-panels";
+import { About } from "~/components/About";
 import { Dock } from "~/components/Dock";
 import {
   AlertDialog,
@@ -51,6 +52,7 @@ export function App() {
         </Badge>
         <span className="truncate text-sm text-muted-foreground">{status}</span>
         <div className="ms-auto flex items-center gap-2">
+          <About />
           <LayoutMenu dock={dock} />
           <AlertDialog>
             <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={!vm} />}>
