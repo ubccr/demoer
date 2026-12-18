@@ -51,7 +51,7 @@ export function TerminalView({ vm, command = [], readOnly = false }: { vm: Kerne
   }, [vm]);
 
   return (
-    <div className="term-panel h-full p-2">
+    <div className="term-panel h-full bg-terminal p-2">
       <div ref={host} className="h-full" />
     </div>
   );

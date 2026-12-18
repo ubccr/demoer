@@ -42,7 +42,7 @@ demos/<name>/
 | --- | --- |
 | `title` | Shown in the header and the browser tab. |
 | `memoryMiB` | The machine's memory. The image build uses at least 1024. |
-| `terminals` | One tab each, started when the machine boots. Without `command` a tab runs a login shell as `user`. `readOnly` ignores typing. |
+| `terminals` | One tab each, started when the machine boots. Without `command` a tab runs a login shell as `user`. `readOnly` ignores typing, and puts the tab in the panel below the others, where logs belong. |
 | `app` | Optional. A tab showing the web server on `port` inside the machine, opened at `path`. The demo is ready once that path answers. |
 
 ### Pages
@@ -96,6 +96,7 @@ Visitors' changes to the machine are kept in their browser, tied to the image's 
 
 - The page boots the kernel in a Web Worker. The system and disk images are fetched in pieces with Range requests, and the disk's writes are kept in IndexedDB, so they survive a reload. **Reset** clears them.
 - Terminals are processes spawned in the machine with a pseudo-terminal, drawn with xterm.js.
+- The guide, terminals and app are tabs in a dock (react-resizable-panels' `Workspace`). Visitors drag tabs between panels or to an edge to split one, and the **Layout** menu swaps the sides, hides the bottom panel or resets the layout. The layout is saved in the browser. Moving the app tab reloads it in Safari, which lacks `moveBefore`.
 - The app tab is an iframe on the same origin. A service worker (`public/sw.js`) passes every request outside `/_demoer/` to the demo page, which forwards it to the app's port inside the machine and returns the response. A small script injected into the app's HTML pages carries WebSockets the same way. **Open in new tab** works while the demo page stays open.
 - If an outdated service worker is in charge, the page replaces it and reloads once. The app tab's **Reconnect** button does the same on demand.
 

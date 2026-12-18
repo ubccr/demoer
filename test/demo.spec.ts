@@ -1,17 +1,28 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Locator, test, type Page } from "@playwright/test";
 
 async function boot(page: Page) {
   await page.goto("/_demoer/");
   await expect(page.locator("header")).toContainText("Running", { timeout: 60_000 });
 }
 
+const shellPanel = (page: Page) => page.getByRole("tabpanel", { name: "Shell" });
+const shell = (page: Page) => shellPanel(page).locator(".xterm-rows");
+
 async function run(page: Page, command: string) {
   await page.getByRole("tab", { name: "Shell" }).click();
-  await page.locator(".xterm").first().click();
+  await shellPanel(page).locator(".xterm").click();
   await page.keyboard.type(`${command}\n`);
 }
 
-const shell = (page: Page) => page.locator(".xterm-rows").first();
+/** Drags in small steps, since the dock only starts a drag once the pointer has moved a few pixels. */
+async function drag(page: Page, from: Locator, to: Locator) {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await page.mouse.up();
+}
 
 test("runs commands in the shell", async ({ page }) => {
   await boot(page);
@@ -40,6 +51,26 @@ test("pages follow the hash", async ({ page }) => {
   await page.getByRole("button", { name: "Previous" }).click();
   await expect(page).toHaveURL(/#1$/);
   await expect(guide.locator("h1")).toHaveText("Nginx web server");
+});
+
+test("moves a tab to another panel without restarting it, and keeps the layout", async ({ page }) => {
+  await boot(page);
+  await run(page, "echo marker-$((6 * 7))");
+  await expect(shell(page)).toContainText("marker-42");
+
+  const bottom = page.locator("[data-tabset-id=bottom]");
+  await drag(page, page.getByRole("tab", { name: "Shell" }), bottom.locator("[data-tab-panels]"));
+  await expect(bottom.getByRole("tab", { name: "Shell" })).toHaveAttribute("aria-selected", "true");
+  await expect(shell(page)).toContainText("marker-42");
+
+  await page.reload();
+  await boot(page);
+  await expect(bottom.getByRole("tab", { name: "Shell" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Layout" }).click();
+  await page.getByRole("menuitem", { name: "Reset layout" }).click();
+  await expect(bottom.getByRole("tab", { name: "Shell" })).toHaveCount(0);
+  await expect(page.locator("[data-tabset-id=right]").getByRole("tab", { name: "Shell" })).toBeVisible();
 });
 
 test("keeps changes across reloads until Reset", async ({ page }) => {

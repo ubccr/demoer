@@ -57,6 +57,7 @@
 @theme inline {
   --font-sans: "Geist Variable", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-terminal: #09090b;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
