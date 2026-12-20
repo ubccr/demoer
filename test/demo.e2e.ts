@@ -54,6 +54,7 @@ test("pages follow the hash", async ({ page }) => {
 
   await page.getByRole("button", { name: "Contents" }).click();
   const items = page.getByRole("menuitem");
+  await expect(items.first()).toBeVisible();
   const last = (await items.count()) - 1;
   const title = (await items.nth(last).innerText()).replace(/^\d+\s*/, "");
   await items.nth(last).click();
@@ -106,4 +107,73 @@ test("keeps changes across reloads until Reset", async ({ page }) => {
   await boot(page);
   await run(page, check);
   await expect(shell(page)).toContainText("exists=0");
+});
+
+test("runs a guide's code block in the shell, highlighted", async ({ page }) => {
+  await boot(page);
+  await expect(page.locator(".prose pre code.hljs").first()).toBeVisible();
+  await expect(page.locator(".prose pre code [class^=hljs-]").first()).toBeAttached();
+
+  await page.locator(".prose").getByRole("button", { name: "Run" }).first().click();
+  await expect(page.getByRole("tab", { name: "Shell" })).toHaveAttribute("aria-selected", "true");
+  await expect(shell(page)).toContainText("<title>Welcome to nginx</title>");
+});
+
+test("offers a new shell when the shell exits", async ({ page }) => {
+  await boot(page);
+  await run(page, "exit");
+  await expect(shell(page)).toContainText("The shell exited. Press Enter to start a new shell.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("echo again-$((40 + 2))\n");
+  await expect(shell(page)).toContainText("again-42");
+});
+
+// An nginx server for localhost, the Host the relay sends, that echoes what it was sent, sets a cookie, redirects to its own address and streams.
+const ECHO_SERVER = `sudo tee /etc/nginx/conf.d/e2e.conf >/dev/null <<'EOF'
+server {
+listen 80;
+server_name localhost;
+root /var/www/html;
+location = /e2e/headers { default_type text/plain; echo "csrf=$http_x_csrf_token origin=$http_origin referer=$http_referer host=$http_host cookie=$http_cookie"; }
+location = /e2e/set { default_type text/plain; add_header Set-Cookie "flavor=oatmeal; Path=/"; echo set; }
+location = /e2e/redirect { return 302 http://localhost/e2e/landed; }
+location = /e2e/landed { default_type text/plain; echo landed; }
+location = /e2e/stream { default_type text/plain; echo first; echo_flush; echo_sleep 2; echo second; }
+}
+EOF
+sudo nginx -s reload && sleep 1 && echo reloaded-$((6 * 7))`;
+
+test("relays the app's headers, cookies, redirects and streamed bodies", async ({ page }) => {
+  await boot(page);
+  await run(page, ECHO_SERVER);
+  await expect(shell(page)).toContainText("reloaded-42", { timeout: 20_000 });
+  await page.getByRole("tab", { name: "Site" }).click();
+  await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Welcome to nginx", { timeout: 20_000 });
+  const site = page.frames().find((frame) => frame.parentFrame() === page.mainFrame())!;
+  const origin = new URL(page.url()).origin;
+
+  await site.evaluate(() => fetch("/e2e/set").then((r) => r.text()));
+  expect(await site.evaluate(() => document.cookie)).toContain("flavor=oatmeal");
+  await site.evaluate(() => void (document.cookie = "fromjs=1; path=/"));
+  const echoed = await site.evaluate(() => fetch("/e2e/headers", { method: "POST", headers: { "X-CSRF-Token": "t0k" } }).then((r) => r.text()));
+  expect(echoed).toContain("csrf=t0k origin=http://localhost:80 referer=http://localhost:80/ host=localhost:80");
+  expect(echoed).toMatch(/cookie=.*flavor=oatmeal/);
+  expect(echoed).toMatch(/cookie=.*fromjs=1/);
+
+  const landed = await site.evaluate(() => fetch("/e2e/redirect").then(async (r) => ({ url: r.url, text: await r.text() })));
+  expect(landed).toEqual({ url: `${origin}/e2e/landed`, text: "landed\n" });
+
+  const streamed = await site.evaluate(async () => {
+    const started = performance.now();
+    const reader = (await fetch("/e2e/stream")).body!.getReader();
+    const decoder = new TextDecoder();
+    const first = decoder.decode((await reader.read()).value);
+    const firstAt = performance.now() - started;
+    let rest = "";
+    for (let part = await reader.read(); !part.done; part = await reader.read()) rest += decoder.decode(part.value);
+    return { first, rest, gap: performance.now() - started - firstAt };
+  });
+  expect(streamed.first).toBe("first\n");
+  expect(streamed.rest).toBe("second\n");
+  expect(streamed.gap).toBeGreaterThan(1500);
 });

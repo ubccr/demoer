@@ -1,15 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { bundledBoot, createImageFromKwsparse, createKernel, directBackend, nodeFs, openDisk } from "unkernel/node";
 import { attach } from "./attach";
 import { demoPaths, readConfig, shown } from "./demos";
 import { debianImage } from "./distro";
 import { CliError } from "./errors";
-import { kernelPath } from "./kernel";
+import { loadKernel } from "./kernel";
 import { saveSources, snapshotSources } from "./sources";
 import { finish, outputSteps, type Step, step } from "./progress";
-
-export const loadKernel = () => WebAssembly.compile(readFileSync(kernelPath));
 
 const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 

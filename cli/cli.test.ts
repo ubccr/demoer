@@ -189,11 +189,25 @@ describe("add", () => {
   });
 });
 
-test("list shows each demo's title, pages and image", () => {
+test("ls lists each demo's title, pages, app and image, also as JSON", () => {
   makeDemo();
   makeDemo("beta");
   fs.rmSync(path.join(root, ".demoer/images/beta/disk.img"));
-  expect(demoer("list").out).toBe("alpha  Alpha  2 pages  image built\nbeta   Alpha  2 pages  no image\n");
+  write("demos/gamma/demo.json", '{ "title": 3 }');
+  expect(demoer("ls").out).toBe(
+    [
+      "3 demos in demos/",
+      "",
+      "NAME   TITLE                 PAGES  APP       IMAGE",
+      "alpha  Alpha                     2  Site :80  built just now, 0 MiB",
+      "beta   Alpha                     2  Site :80  not built: run demoer image beta",
+      "gamma  demo.json has errors      0  -         not built: run demoer image gamma",
+      "",
+    ].join("\n"),
+  );
+  const [alpha, , gamma] = JSON.parse(demoer("list", "--json").out);
+  expect(alpha).toMatchObject({ name: "alpha", title: "Alpha", pages: 2, terminals: 2, app: { title: "Site", port: 80 }, image: { state: "built", usedMiB: 0 } });
+  expect(gamma).toEqual({ name: "gamma", pages: 0, image: { state: "missing" } });
 });
 
 test("suggests a command for a typo", () => {
@@ -213,7 +227,8 @@ test("finds the project from a folder inside it", () => {
   makeDemo();
   const { DEMOER_ROOT, ...rest } = env();
   const { stdout } = spawnSync(process.execPath, [MAIN, "list"], { cwd: path.join(root, "demos/alpha/pages"), env: rest, encoding: "utf8" });
-  expect(stdout).toBe("alpha  Alpha  2 pages  image built\n");
+  expect(stdout).toStartWith("1 demo in ../../../demos/\n");
+  expect(stdout).toContain("alpha  Alpha      2  Site :80  built");
 });
 
 describe("image sources", () => {
@@ -272,12 +287,13 @@ describe("build", () => {
     const copy = fs.statSync(path.join(root, "dist/alpha/_demoer/images/alpha/disk.img"));
     expect(copy.size).toBe(1 << 30);
     expect(copy.blocks).toBe(0);
+    expect(copy.ino).toBe(fs.statSync(disk).ino);
     expect(Math.floor(copy.mtimeMs / 1000)).toBe(Math.floor(fs.statSync(disk).mtimeMs / 1000));
   });
 });
 
 describe("serve", () => {
-  test("serves the demo with ETags and byte ranges, and sends changed pages to open pages", async () => {
+  test("serves the demo with ETags and byte ranges, sends changed pages to open pages and warns of a stale image", async () => {
     makeDemo();
     fs.truncateSync(path.join(root, ".demoer/images/alpha/disk.img"), 4096);
     const server = Bun.spawn([process.execPath, MAIN, "serve", "--port", "0"], { cwd: root, env: env(), stdout: "pipe", stderr: "inherit" });
@@ -317,6 +333,12 @@ describe("serve", () => {
       while (!events.includes("event: reload")) events += new TextDecoder().decode((await live.read()).value);
       expect(events.match(/event: reload/g)).toHaveLength(1);
       await live.cancel();
+
+      write("demos/alpha/image/setup.sh", "#!/bin/sh\necho changed\n");
+      const later = new Date(Date.now() + 120_000);
+      fs.utimesSync(path.join(root, "demos/alpha/image/setup.sh"), later, later);
+      while (!printed.includes("rebuild it")) printed += new TextDecoder().decode((await reader.read()).value);
+      expect(printed).toContain(".demoer/images/alpha/disk.img: demos/alpha/image/setup.sh changed since it was built: run demoer image alpha to rebuild it.");
     } finally {
       server.kill();
       await server.exited;

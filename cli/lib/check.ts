@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { demoPaths, parseConfig, shown } from "./demos";
 import { CliError } from "./errors";
+import { isExternal } from "../../src/lib/pages";
 import { findLinks, findTitle } from "./markdown";
 import { contiguousCount, readPageFiles } from "./pages";
-import { imageState } from "./sources";
+import { imageState, staleMessage } from "./sources";
 
 export interface Problem {
   severity: "error" | "warning";
@@ -44,17 +45,16 @@ export function checkDemo(demo: string): Problem[] {
 
       for (const link of findLinks(text)) {
         const { target, line } = link;
-        if (/^[a-z][a-z\d+.-]*:/i.test(target) || target.startsWith("/")) continue;
-        if (target.startsWith("#")) {
+        if (!isExternal(target)) {
+          const relative = target.replace(/^\.\//, "").split(/[?#]/)[0];
+          if (!link.image) add("error", file, `${target}: only images are given a built URL, so a link to a file beside the pages is broken`, line);
+          else if (relative.includes("/")) add("error", file, `${target}: the build only includes images directly in pages/`, line);
+          else if (!fs.existsSync(path.join(paths.pages, relative))) add("error", file, `${target}: no such file in pages/`, line);
+        } else if (target.startsWith("#")) {
           const n = Number(target.slice(1));
           if (!Number.isInteger(n) || n < 1) add("error", file, `${target} opens page 1: links within the guide are to page numbers, #1 to #${count ?? files.numbered.size}`, line);
           else if (count !== undefined && n > count) add("error", file, `${target} links to a page that does not exist; the guide has ${count}`, line);
-          continue;
         }
-        const relative = target.replace(/^\.\//, "").split(/[?#]/)[0];
-        if (!link.image) add("error", file, `${target}: only images are given a built URL, so a link to a file beside the pages is broken`, line);
-        else if (relative.includes("/")) add("error", file, `${target}: the build only includes images directly in pages/`, line);
-        else if (!fs.existsSync(path.join(paths.pages, relative))) add("error", file, `${target}: no such file in pages/`, line);
       }
     }
   }
@@ -62,12 +62,10 @@ export function checkDemo(demo: string): Problem[] {
   if (!fs.existsSync(paths.setup)) add("error", paths.setup, "missing: demoer image runs it to build the machine's disk");
   const image = imageState(demo);
   if (image.state === "missing") add("error", paths.disk, `not built: run demoer image ${demo}`);
-  else if (image.state === "stale") add("warning", paths.disk, `${shown(image.file)} ${CHANGES[image.change]} since it was built: run demoer image ${demo} to rebuild it`);
+  else if (image.state === "stale") add("warning", paths.disk, staleMessage(demo, image));
 
   return problems;
 }
-
-const CHANGES = { changed: "changed", added: "was added", removed: "was removed" };
 
 export function formatProblem({ severity, file, line, message }: Problem) {
   return `${file}${line ? `:${line}` : ""}: ${severity}: ${message}`;

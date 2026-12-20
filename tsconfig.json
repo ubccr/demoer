@@ -1,5 +1,6 @@
 {
-  "include": ["src", "cli", "test", "vite.config.ts", "playwright.config.ts"],
+  "include": ["src", "cli", "test", "scripts", "vite.config.ts", "playwright.config.ts"],
+  "exclude": ["src/sw"],
   "compilerOptions": {
     "target": "ES2024",
     "lib": ["DOM", "DOM.Iterable", "ES2024"],

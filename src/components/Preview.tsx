@@ -1,12 +1,13 @@
 import { ExternalLinkIcon, PlugZapIcon, RotateCwIcon } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { MachineFailed, Notice, Unsupported } from "~/components/Notice";
 import { Button } from "~/components/ui/button";
-import type { AppConfig } from "~/lib/config";
+import { type AppConfig, config } from "~/lib/config";
 import { useMachine } from "~/lib/machine";
 import { resetServiceWorker } from "~/lib/proxy";
 
 export function Preview({ app }: { app: AppConfig }) {
-  const { app: state } = useMachine();
+  const { app: state, appWait, phase, status, unsupported } = useMachine();
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState(app.path);
   const [draft, setDraft] = useState(app.path);
@@ -22,21 +23,19 @@ export function Preview({ app }: { app: AppConfig }) {
     else setSrc(next);
   };
 
+  if (unsupported) return <Unsupported problems={unsupported} />;
+  if (phase === "fault") return <MachineFailed status={status} />;
   if (state === "unreachable") {
     return (
       <Notice title={`${app.title} can't be shown here`}>
-        The page reaches {app.title} through a service worker, and browsers only allow those on <code>localhost</code> or over HTTPS. Open the demo from one
-        of those.
+        <p>
+          The page reaches {app.title} through a service worker, and browsers only allow those on <code>localhost</code> or over HTTPS. Open the demo from one
+          of those.
+        </p>
       </Notice>
     );
   }
-  if (state === "waiting") {
-    return (
-      <Notice title={`Waiting for ${app.title}`} reconnect>
-        It appears here once it answers on port {app.port} inside the machine.
-      </Notice>
-    );
-  }
+  if (state === "waiting") return <Waiting app={app} wait={appWait} />;
 
   return (
     <div className="flex h-full flex-col">
@@ -91,16 +90,19 @@ function ReconnectButton({ iconOnly = false }: { iconOnly?: boolean }) {
   );
 }
 
-function Notice({ title, children, reconnect = false }: { title: string; children: ReactNode; reconnect?: boolean }) {
+const SLOW_MS = 20_000;
+
+function Waiting({ app, wait }: { app: AppConfig; wait?: { waited: number; error: string } }) {
+  const seconds = wait ? Math.round(wait.waited / 1000) : 0;
+  const shell = config.terminals.find((t) => !t.readOnly)?.title;
   return (
-    <div className="grid h-full place-items-center p-6">
-      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <div className="space-y-1.5">
-          <h2 className="text-sm font-medium">{title}</h2>
-          <p className="text-sm text-muted-foreground [&_code]:font-mono [&_code]:text-foreground">{children}</p>
-        </div>
-        {reconnect && <ReconnectButton />}
-      </div>
-    </div>
+    <Notice title={`Waiting for ${app.title}${seconds ? ` · ${seconds} s` : ""}`} action={<ReconnectButton />}>
+      <p>It appears here once it answers on port {app.port} inside the machine.</p>
+      {wait && wait.waited > SLOW_MS && (
+        <p>
+          Nothing has answered yet ({wait.error}). {shell ? `Check in the ${shell} tab that it is running.` : "Check that it is running."}
+        </p>
+      )}
+    </Notice>
   );
 }

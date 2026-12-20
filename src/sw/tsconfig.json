@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["sw.ts", "../globals.d.ts"],
+  "exclude": [],
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": []
+  }
+}

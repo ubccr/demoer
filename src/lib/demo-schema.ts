@@ -1,23 +1,35 @@
 import { z } from "zod";
 
-export const TerminalSchema = z.strictObject({
-  title: z.string().min(1),
-  command: z.array(z.string()).min(1).optional(),
-  readOnly: z.boolean().optional(),
-});
+export const SCHEMA_URL = "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json";
 
-export const AppSchema = z.strictObject({
-  title: z.string().min(1),
-  port: z.int().min(1).max(65535),
-  path: z.string().startsWith("/"),
-});
+export const TerminalSchema = z
+  .strictObject({
+    title: z.string().min(1).describe("The tab's name."),
+    command: z.array(z.string()).min(1).optional().describe("The program and its arguments, run as the demo user. Without it the tab runs a login shell."),
+    readOnly: z.boolean().optional().describe("Shows the program's output but takes no typing, such as a log being followed."),
+  })
+  .describe("A terminal tab.");
 
-export const DemoSchema = z.strictObject({
-  title: z.string().min(1),
-  memoryMiB: z.int().positive(),
-  terminals: z.array(TerminalSchema),
-  app: AppSchema.optional(),
-});
+export const AppSchema = z
+  .strictObject({
+    title: z.string().min(1).describe("The tab's name."),
+    port: z.int().min(1).max(65535).describe("The port the app listens on inside the machine."),
+    path: z.string().regex(/^\//, { error: 'Must start with "/"' }).describe("The page the tab opens first, such as /."),
+  })
+  .describe("A web app in the machine, shown in a tab of its own.");
+
+export const DemoSchema = z
+  .strictObject({
+    $schema: z.string().optional().describe("This file's JSON Schema, for editors."),
+    title: z.string().min(1).describe("The demo's name, shown in the page header and the browser tab."),
+    memoryMiB: z.int().positive().describe("The machine's memory, in MiB."),
+    terminals: z.array(TerminalSchema).describe("The terminal tabs, in order."),
+    app: AppSchema.optional(),
+  })
+  .describe("A Demoer demo: see https://github.com/ubccr/demoer#writing-a-demo");
+
+/** The JSON Schema of demo.json, as committed in schema/demo.schema.json. */
+export const demoJsonSchema = () => JSON.stringify(z.toJSONSchema(DemoSchema, { target: "draft-2020-12" }), null, 2) + "\n";
 
 export type TerminalConfig = z.infer<typeof TerminalSchema>;
 export type AppConfig = z.infer<typeof AppSchema>;

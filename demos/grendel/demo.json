@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Grendel",
   "memoryMiB": 2048,
   "terminals": [

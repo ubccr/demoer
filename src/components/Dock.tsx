@@ -1,5 +1,4 @@
 import { BookOpenTextIcon, ChevronDownIcon, ChevronUpIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, ScrollTextIcon, SquareTerminalIcon } from "lucide-react";
-import type { Ref } from "react";
 import {
   type TabNode,
   type TabRenderProps,
@@ -8,14 +7,15 @@ import {
   type TabsetNode,
   Workspace,
   type WorkspaceClassNames,
-  type WorkspaceImperativeHandle,
 } from "react-resizable-panels";
 import { Guide } from "~/components/Guide";
+import { MachineFailed, Unsupported } from "~/components/Notice";
 import { Preview } from "~/components/Preview";
 import { TerminalView } from "~/components/TerminalView";
 import { buttonVariants } from "~/components/ui/button";
 import { ResizableHandle } from "~/components/ui/resizable";
 import { config } from "~/lib/config";
+import { dock } from "~/lib/dock";
 import { loadModel, saveModel, type View } from "~/lib/layout";
 import { useMachine } from "~/lib/machine";
 import { cn } from "~/lib/utils";
@@ -86,10 +86,11 @@ function renderEmptyTabset() {
 }
 
 function TerminalTab({ index }: { index: number }) {
-  const { vm, unsupported } = useMachine();
-  if (unsupported) return <Unsupported problems={unsupported} />;
+  const { vm, phase, status, unsupported } = useMachine();
+  if (unsupported) return <Unsupported problems={unsupported} className="dark bg-terminal text-foreground" />;
+  if (phase === "fault" && !vm) return <MachineFailed status={status} className="dark bg-terminal text-foreground" />;
   const { command, readOnly } = config.terminals[index];
-  return vm ? <TerminalView vm={vm} command={command} readOnly={readOnly} /> : <div className="h-full bg-terminal" />;
+  return vm ? <TerminalView vm={vm} index={index} command={command} readOnly={readOnly} /> : <div className="h-full bg-terminal" />;
 }
 
 function renderTabContent(tab: TabNode<View>) {
@@ -101,12 +102,12 @@ function renderTabContent(tab: TabNode<View>) {
 
 const initialModel = loadModel();
 
-export function Dock({ dockRef }: { dockRef: Ref<WorkspaceImperativeHandle<View> | null> }) {
+export function Dock() {
   return (
     <Workspace<View>
       id="demoer-dock"
       className="min-h-0"
-      workspaceRef={dockRef}
+      workspaceRef={dock}
       defaultModel={initialModel}
       onModelChanged={saveModel}
       classNames={CLASS_NAMES}
@@ -121,20 +122,5 @@ export function Dock({ dockRef }: { dockRef: Ref<WorkspaceImperativeHandle<View>
       renderSeparator={() => <ResizableHandle />}
       renderEmptyTabset={renderEmptyTabset}
     />
-  );
-}
-
-export function Unsupported({ problems }: { problems: string[] }) {
-  return (
-    <div className="grid h-full place-items-center p-6">
-      <div className="max-w-md space-y-2 text-center">
-        <h2 className="font-semibold">This browser can't run the demo</h2>
-        <p className="text-sm text-muted-foreground">
-          The demo runs a Linux machine in the page, which needs WebAssembly JSPI: Chrome or Edge 137, Firefox 153, or Safari 27 and later, on a desktop
-          computer.
-        </p>
-        <p className="text-xs text-muted-foreground">{problems.join("; ")}</p>
-      </div>
-    </div>
   );
 }

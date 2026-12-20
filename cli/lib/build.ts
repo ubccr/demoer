@@ -48,19 +48,30 @@ export async function buildSite(demo: string) {
   return out;
 }
 
-/** Copies an image unless the copy already has its size and modification time, which nginx's ETag comes from. */
+/** Hard-links an image into the site, or copies it where links fail, such as across file systems; skipped when the site's file already has the image's size and modification time, which nginx's ETag comes from. */
 async function copyImage(label: string, from: string, to: string) {
   const source = fs.statSync(from);
   const copy = fs.statSync(to, { throwIfNoEntry: false });
   if (copy && copy.size === source.size && Math.floor(copy.mtimeMs / 1000) === Math.floor(source.mtimeMs / 1000)) return;
   fs.mkdirSync(path.dirname(to), { recursive: true });
+  const temp = `${to}.copying`;
+  fs.rmSync(temp, { force: true });
+  try {
+    fs.linkSync(from, temp);
+    fs.renameSync(temp, to);
+    return;
+  } catch (err) {
+    if (!LINK_FAILURES.has((err as NodeJS.ErrnoException).code ?? "")) throw err;
+  }
   const copying = step(`Copying ${label}`);
   try {
-    await copySparse(from, `${to}.copying`, (fraction) => copying.message(`Copying ${label}: ${Math.round(fraction * 100)}%`));
-    fs.renameSync(`${to}.copying`, to);
+    await copySparse(from, temp, (fraction) => copying.message(`Copying ${label}: ${Math.round(fraction * 100)}%`));
+    fs.renameSync(temp, to);
   } catch (err) {
     copying.fail("Copy failed");
     throw err;
   }
   copying.done(`Copied ${label}`);
 }
+
+const LINK_FAILURES = new Set(["EXDEV", "EPERM", "EACCES", "ENOTSUP", "EOPNOTSUPP", "EMLINK", "ENOSYS"]);

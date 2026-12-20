@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { demoPaths } from "./demos";
+import { demoPaths, shown } from "./demos";
 
 type Sources = Record<string, { size: number; mtimeMs: number; sha256: string }>;
 
@@ -65,3 +65,8 @@ export function imageState(demo: string): ImageState {
   if (touched) saveSources(demo, sources);
   return { state: "built" };
 }
+
+const CHANGES = { changed: "changed", added: "was added", removed: "was removed" };
+
+export const staleMessage = (demo: string, image: Extract<ImageState, { state: "stale" }>) =>
+  `${shown(image.file)} ${CHANGES[image.change]} since it was built: run demoer image ${demo} to rebuild it`;

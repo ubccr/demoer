@@ -7,6 +7,8 @@ const desktop = (device: string, baseURL: string) => ({ ...devices[device], view
 
 export default defineConfig({
   testDir: "test",
+  // Not *.spec.ts or *.test.ts, which bun test would pick up too.
+  testMatch: "*.e2e.ts",
   timeout: 90_000,
   workers: 2,
   projects: [

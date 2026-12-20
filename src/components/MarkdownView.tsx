@@ -1,48 +1,130 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
-import { Children, type ComponentPropsWithoutRef, useRef, useState } from "react";
+import type { Element, Root } from "hast";
+import bash from "highlight.js/lib/languages/bash";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import go from "highlight.js/lib/languages/go";
+import ini from "highlight.js/lib/languages/ini";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import nginx from "highlight.js/lib/languages/nginx";
+import plaintext from "highlight.js/lib/languages/plaintext";
+import python from "highlight.js/lib/languages/python";
+import shell from "highlight.js/lib/languages/shell";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import { CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
+import { Children, type ComponentPropsWithoutRef, memo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeExternalLinks from "rehype-external-links";
+import rehypeHighlight from "rehype-highlight";
+import rehypeRaw from "rehype-raw";
 import remarkGfm from "remark-gfm";
 import { remarkAlert } from "remark-github-blockquote-alert";
+import { visit } from "unist-util-visit";
 import { Button } from "~/components/ui/button";
+import { config } from "~/lib/config";
+import { useMachine } from "~/lib/machine";
 import { assetUrl } from "~/lib/pages";
+import { cn } from "~/lib/utils";
+import { runCommand, runTarget } from "~/lib/terminals";
 
-function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<"pre">) {
+const LANGUAGES = { bash, css, diff, dockerfile, go, ini, javascript, json, nginx, plaintext, python, shell, sql, typescript, xml, yaml };
+const RUNNABLE = new Set(["language-bash", "language-sh", "language-shell", "language-zsh"]);
+
+/** Keeps a code block's info string after its language (```bash norun) as a data-meta attribute, which rehype-raw would otherwise drop. */
+function rehypeCodeMeta() {
+  return (tree: Root) =>
+    visit(tree, "element", (node: Element) => {
+      const meta = (node.data as { meta?: string } | undefined)?.meta;
+      if (node.tagName === "code" && meta) node.properties.dataMeta = meta;
+    });
+}
+
+function isRunnable(pre?: Element) {
+  const code = pre?.children.find((child): child is Element => child.type === "element" && child.tagName === "code");
+  const classes = code?.properties.className;
+  const meta = String(code?.properties.dataMeta ?? "");
+  return Array.isArray(classes) && classes.some((c) => RUNNABLE.has(String(c))) && !/(^|\s)norun(\s|$)/.test(meta);
+}
+
+function useFlash(): [boolean, () => void] {
+  const [on, setOn] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  return [
+    on,
+    () => {
+      setOn(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setOn(false), 1500);
+    },
+  ];
+}
+
+function CodeBlock({ children, node, className, ...props }: ComponentPropsWithoutRef<"pre"> & { node?: Element }) {
   const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    await navigator.clipboard.writeText(pre.current?.textContent ?? "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
+  const { vm } = useMachine();
+  const [copied, flashCopied] = useFlash();
+  const [ran, flashRan] = useFlash();
+  const target = isRunnable(node) ? runTarget() : undefined;
+  const text = () => pre.current?.textContent ?? "";
 
   return (
     <div className="group relative">
-      <pre ref={pre} {...props}>
+      <pre ref={pre} className={cn(className, target !== undefined && "pr-24")} {...props}>
         {children}
       </pre>
-      <Button
-        type="button"
-        size="icon"
-        variant="secondary"
-        onClick={copy}
-        aria-label={copied ? "Copied" : "Copy code"}
-        title={copied ? "Copied" : "Copy code"}
-        className="absolute top-2 right-2 size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-      </Button>
+      <div className="absolute top-2 right-2 flex items-center gap-1">
+        <Button
+          type="button"
+          size="icon"
+          variant="secondary"
+          onClick={async () => {
+            await navigator.clipboard.writeText(text());
+            flashCopied();
+          }}
+          aria-label={copied ? "Copied" : "Copy code"}
+          title={copied ? "Copied" : "Copy code"}
+          className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </Button>
+        {target !== undefined && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!vm}
+            onClick={() => {
+              runCommand(text());
+              flashRan();
+            }}
+            title={vm ? `Run in the ${config.terminals[target].title} tab` : "The machine is still booting"}
+            className="h-7 gap-1 px-2 text-xs"
+          >
+            {ran ? <CheckIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
+            Run
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
 
-export function MarkdownView({ children }: { children: string }) {
+// Memoized because parsing and highlighting a page is slow, and the machine's status re-renders the dock several times a second while it waits for the app.
+export const MarkdownView = memo(function MarkdownView({ children }: { children: string }) {
   return (
     <article className="prose prose-sm dark:prose-invert mx-auto max-w-[68ch]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkAlert]}
-        rehypePlugins={[[rehypeExternalLinks, { target: "_blank", rel: ["noopener", "noreferrer"] }]]}
+        rehypePlugins={[
+          rehypeCodeMeta,
+          rehypeRaw,
+          [rehypeHighlight, { languages: LANGUAGES, plainText: ["text", "txt", "output"] }],
+          [rehypeExternalLinks, { target: "_blank", rel: ["noopener", "noreferrer"] }],
+        ]}
         components={{
           pre: CodeBlock,
           // remark-github-blockquote-alert upper-cases the alert type ("TIP"), where GitHub shows "Tip".
@@ -60,4 +142,4 @@ export function MarkdownView({ children }: { children: string }) {
       </ReactMarkdown>
     </article>
   );
-}
+});

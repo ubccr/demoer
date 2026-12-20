@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "This file's JSON Schema, for editors.",
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The demo's name, shown in the page header and the browser tab."
+    },
+    "memoryMiB": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "The machine's memory, in MiB."
+    },
+    "terminals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The tab's name."
+          },
+          "command": {
+            "description": "The program and its arguments, run as the demo user. Without it the tab runs a login shell.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "readOnly": {
+            "description": "Shows the program's output but takes no typing, such as a log being followed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "A terminal tab."
+      },
+      "description": "The terminal tabs, in order."
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The tab's name."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port the app listens on inside the machine."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^\\/",
+          "description": "The page the tab opens first, such as /."
+        }
+      },
+      "required": [
+        "title",
+        "port",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "A web app in the machine, shown in a tab of its own."
+    }
+  },
+  "required": [
+    "title",
+    "memoryMiB",
+    "terminals"
+  ],
+  "additionalProperties": false,
+  "description": "A Demoer demo: see https://github.com/ubccr/demoer#writing-a-demo"
+}

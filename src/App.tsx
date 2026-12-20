@@ -1,6 +1,4 @@
 import { ArrowLeftRightIcon, LayoutPanelLeftIcon, PanelBottomIcon, RotateCcwIcon, Undo2Icon } from "lucide-react";
-import { type RefObject } from "react";
-import { useWorkspaceRef, type WorkspaceImperativeHandle } from "react-resizable-panels";
 import { About } from "~/components/About";
 import { Dock } from "~/components/Dock";
 import {
@@ -26,7 +24,8 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { config } from "~/lib/config";
-import { BOTTOM, defaultModel, findTabset, swapSides, type View } from "~/lib/layout";
+import { dock } from "~/lib/dock";
+import { BOTTOM, defaultModel, findTabset, swapSides } from "~/lib/layout";
 import { type Phase, reset, useMachine } from "~/lib/machine";
 import { cn } from "~/lib/utils";
 
@@ -39,8 +38,7 @@ const PHASE_DOT: Record<Phase, string> = {
 };
 
 export function App() {
-  const { phase, status, vm } = useMachine();
-  const dock = useWorkspaceRef<View>();
+  const { phase, status, vm, unsupported } = useMachine();
 
   return (
     <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)]">
@@ -53,9 +51,9 @@ export function App() {
         <span className="truncate text-sm text-muted-foreground">{status}</span>
         <div className="ms-auto flex items-center gap-2">
           <About />
-          <LayoutMenu dock={dock} />
+          <LayoutMenu />
           <AlertDialog>
-            <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={!vm} />}>
+            <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={!vm && (phase !== "fault" || !!unsupported)} />}>
               <RotateCcwIcon />
               Reset
             </AlertDialogTrigger>
@@ -74,14 +72,12 @@ export function App() {
           </AlertDialog>
         </div>
       </header>
-      <Dock dockRef={dock} />
+      <Dock />
     </div>
   );
 }
 
-type DockRef = RefObject<WorkspaceImperativeHandle<View> | null>;
-
-function LayoutMenu({ dock }: { dock: DockRef }) {
+function LayoutMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
@@ -89,14 +85,14 @@ function LayoutMenu({ dock }: { dock: DockRef }) {
         Layout
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        <LayoutItems dock={dock} />
+        <LayoutItems />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 /** Rendered each time the menu opens, so it reads the layout as it is then. */
-function LayoutItems({ dock }: { dock: DockRef }) {
+function LayoutItems() {
   const workspace = dock.current;
   if (!workspace) return null;
   const bottom = findTabset(workspace.getModel().root, BOTTOM);

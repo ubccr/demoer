@@ -4,6 +4,7 @@ import { demoPaths, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
 
 const DEMO = "the demo, optional when demos/ holds only one";
+const NGINX_CONFIG = "https://github.com/ubccr/demoer/blob/main/deploy/nginx.conf";
 
 function port(value: string) {
   const n = Number(value);
@@ -41,7 +42,7 @@ export const build = new Command("build")
     if (check) requireNoErrors(demo);
     const started = performance.now();
     const out = await buildSite(demo);
-    finish(`Built ${shown(out)}/ in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy it with its file times kept (rsync -aS), as deploy/nginx.conf explains.`);
+    finish(`Built ${shown(out)}/ in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy it with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);
   });
 
 export const preview = new Command("preview")

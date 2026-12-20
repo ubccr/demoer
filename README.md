@@ -15,14 +15,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/site.gif" alt="A Demoer page: the guide on the left, a shell running curl against nginx on the right, then the Site tab showing the page change after a sed edit" width="900">
+  <img src="docs/site.gif" alt="A Demoer page: a Run button in the guide runs curl against nginx in the shell, then the Site tab shows the page change after a sed edit" width="900">
 </p>
 
 ## Why Demoer?
 
 - **No server to run.** The machine is [unkernel](https://github.com/pithings/unkernel), Linux compiled to WebAssembly. A built demo is a folder of static files you can put on any web host.
 - **A real machine, not a recording.** Visitors get Debian 13 with working terminals, and your app's web interface in a tab, WebSockets included. Whatever they change stays in their browser until they press **Reset**.
-- **Guides in Markdown.** Pages use GitHub's syntax, including tables, task lists and `> [!TIP]` alerts. Code blocks get a copy button, and the page updates while you write.
+- **Guides in Markdown.** Pages use GitHub's syntax, including tables, task lists, `> [!TIP]` alerts and inline HTML. Code blocks are highlighted and get a copy button, shell commands get a **Run** button that types them into the terminal, and the page updates while you write.
 - **One binary.** `demoer` creates, checks, builds and serves demos. You don't need this repository, Bun or Node.
 
 ## Install
@@ -81,6 +81,7 @@ demos/<name>/
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Nginx",
   "memoryMiB": 1024,
   "terminals": [
@@ -98,9 +99,13 @@ demos/<name>/
 | `terminals` | Each one is a tab, started when the machine boots. Without `command`, a tab runs a login shell as `user`. `readOnly` ignores typing and moves the tab to the bottom panel, where logs belong. |
 | `app` | Optional. A tab showing the web server on `port` inside the machine, opened at `path`. The demo counts as ready once that path answers. |
 
+The `$schema` line, which `demoer add` writes, lets editors such as VS Code complete and check the file against [`schema/demo.schema.json`](schema/demo.schema.json).
+
 ### Pages
 
 Pages are Markdown files numbered from `1.md`. Each page's first `#` heading is its title in the guide's contents menu, and `[text](#3)` links to page 3. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
+
+Code blocks tagged `bash`, `sh`, `shell` or `zsh` get a **Run** button, which types the block into the terminal the visitor used last, or the first one. Write `norun` after the language (` ```bash norun `) for a block that shouldn't be run, and tag output `console` or `text`.
 
 To insert or reorder pages without renumbering by hand:
 
@@ -125,7 +130,7 @@ Things to know when writing it:
 - The kernel has no IPv6. Remove `listen [::]` lines and similar settings from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
 
-To check an image without a browser, `demoer shell <name>` boots it in your terminal and throws changes away on exit (press Ctrl-] to quit). `--mount` adds the `image/` folder at `/mnt/src`, so you can try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
+To check an image without a browser, `demoer shell <name>` boots it in your terminal with a login shell as `user`, as visitors get, and throws changes away on exit (press Ctrl-] to quit at once). `--mount` adds the `image/` folder at `/mnt/src`, so you can try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
 
 ## Commands
 
@@ -135,7 +140,7 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | --- | --- |
 | `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
 | `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image was built from the current `image/` files. Files are compared by content, so a fresh clone's new file times don't count as changes. Checks every demo when the name is left out. |
-| `list` | Lists each demo with its title, page count and whether its disk image is built. |
+| `ls [--json]` | Lists each demo with its title, page count, app and disk image: when it was built and its size, or what to run when it is missing or out of date. `list` works too, and `--json` prints the same for scripts. |
 | `page add [name] <title> [--at <n>]`<br>`page move [name] <from> <to>` | Inserts or reorders pages, renumbering files and links. |
 | `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
@@ -158,7 +163,7 @@ Each `dist/<name>/` folder is static and works on any web server that:
 
 No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` does.
 
-The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build keeps its holes and its modification time, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. Copy it with a tool that keeps holes and file times too:
+The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/` when it can, and otherwise copies it keeping its holes and modification time, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. Copy it with a tool that keeps holes and file times too:
 
 ```sh
 rsync -aS dist/ server:/srv/demos/
@@ -173,7 +178,7 @@ Visitors' changes to the machine are kept in their browser and tied to the image
 - The page boots the kernel in a Web Worker. The system and disk images are fetched in pieces with Range requests. The disk's writes are kept in IndexedDB, so they survive a reload, and **Reset** clears them.
 - Terminals are processes spawned in the machine with a pseudo-terminal, drawn with xterm.js.
 - The guide, terminals and app are tabs in a dock built on react-resizable-panels' `Workspace`. Visitors can drag tabs between panels, or to an edge to split one. The **Layout** menu swaps the sides, hides the bottom panel or resets the layout, and the layout is saved in the browser. Moving the app tab reloads it in Safari, which lacks `moveBefore`.
-- The app tab is a same-origin iframe. A service worker (`public/sw.js`) passes every request outside `/_demoer/` to the demo page, which forwards it to the app's port inside the machine and returns the response. A small script injected into the app's HTML pages carries WebSockets the same way. **Open in new tab** works as long as the demo page stays open.
+- The app tab is a same-origin iframe. A service worker (`src/sw/sw.ts`) passes every request outside `/_demoer/` to the demo page, which forwards it to the app's port inside the machine and streams the response back, so server-sent events and long downloads work. Requests keep their headers, with `Origin` and `Referer` rewritten to the app's own address so CSRF checks pass, and redirects to that address stay on the demo's origin. Cookies are kept in the browser's cookie jar, so the app's scripts see them in `document.cookie`. A small script injected into the app's HTML pages carries WebSockets the same way. **Open in new tab** works as long as the demo page stays open.
 - If an outdated service worker is in charge, the page replaces it and reloads once. The app tab's **Reconnect** button does the same on demand.
 
 ### Browser support
@@ -186,6 +191,7 @@ The machine needs WebAssembly JSPI, which means Chrome or Edge 137, Firefox 153,
 - It has one CPU. More would need a cross-origin isolated page (COOP and COEP headers).
 - The machine is emulated arm64 and slower than a native one. Interpreters like Python and Node start slowly.
 - The app tab reaches one port.
+- The app's cookies are ordinary cookies on the demo's origin, so `HttpOnly` doesn't hide them from scripts. Cookies for a path narrower than `/` are kept only while the demo page stays open.
 
 ## Developing Demoer
 
@@ -195,8 +201,9 @@ The web app and the CLI live in this repository and need Bun 1.5 or later. Run `
 | --- | --- |
 | `bun run build:app` | Builds the web app, with no demo in it, into `.demoer/app/`. `demoer build` and `serve` put a demo's config and pages into it. Run it again after changing `src/`. |
 | `bun run dev` | Serves the app with Vite's hot reload, with a demo from `demos/` served as `demoer serve` would. Set `DEMO=<name>` when there are several demos. |
-| `bun run test` | Builds the app, runs the CLI's tests, then runs the end-to-end tests in Chromium and WebKit against a built nginx demo, and in Chromium against `serve`. They need the nginx disk (`bun run image nginx`) and, once, `bunx playwright install chromium webkit`. |
-| `bun run typecheck` | Checks the TypeScript. |
-| `bun run release [target]` | Compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 180 MB. Pass a target such as `linux-arm64` to build just one. |
+| `bun run test` | Builds the app, runs the unit and CLI tests, then runs the end-to-end tests in Chromium and WebKit against a built nginx demo, and in Chromium against `serve`. They need the nginx disk (`bun run image nginx`) and, once, `bunx playwright install chromium webkit`. |
+| `bun run typecheck` | Checks the TypeScript, including the service worker's. |
+| `bun run schema` | Regenerates `schema/demo.schema.json` from `src/lib/demo-schema.ts`; a test fails when it is out of date. |
+| `bun run release [target]` | Compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 160 MB. Pass a target such as `linux-arm64` to build just one. |
 
 The `nginx` template is `demos/nginx`, and `blank` is `templates/blank`.

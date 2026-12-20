@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,47 @@ function precompress(): Plugin {
         const gz = zlib.gzipSync(raw, { level: 9 });
         if (gz.length < raw.length) fs.writeFileSync(path.join(outDir, `${file}.gz`), gz);
       }
+    },
+  };
+}
+
+const SW_ENTRY = fileURLToPath(new URL("./src/sw/sw.ts", import.meta.url));
+const SW_VERSION_PLACEHOLDER = "__DEMOER_SW_VERSION_PLACEHOLDER__";
+
+/** Bundles src/sw/sw.ts into /sw.js, with a version that is a hash of its code, so the page can tell an outdated worker from the current one without a number to bump by hand. */
+function serviceWorker(): Plugin {
+  let code = "";
+  let version = "";
+  const bundle = async () => {
+    const result = await Bun.build({ entrypoints: [SW_ENTRY], target: "browser", format: "iife", minify: true, define: { __DEMOER_SW_VERSION__: JSON.stringify(SW_VERSION_PLACEHOLDER) } });
+    if (!result.success) throw new AggregateError(result.logs, "Building the service worker failed");
+    const text = await result.outputs[0].text();
+    version = `demoer-sw/${createHash("sha256").update(text).digest("hex").slice(0, 12)}`;
+    code = text.replaceAll(SW_VERSION_PLACEHOLDER, version);
+  };
+  return {
+    name: "demoer:service-worker",
+    async config() {
+      await bundle();
+      return { define: { __DEMOER_SW_VERSION__: JSON.stringify(version) } };
+    },
+    configureServer(server) {
+      // The page has the version built in, so a change to the worker restarts Vite to give the page the new one.
+      server.watcher.on("change", async (file) => {
+        if (!file.startsWith(path.dirname(path.dirname(SW_ENTRY)))) return;
+        const before = version;
+        await bundle().catch((err) => server.config.logger.error(String(err)));
+        if (version !== before) server.restart();
+      });
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] !== "/sw.js") return next();
+        res.setHeader("Content-Type", "text/javascript");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(code);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "sw.js", source: code });
     },
   };
 }
@@ -56,7 +98,7 @@ function devDemo(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), devDemo(), precompress()],
+  plugins: [react(), tailwindcss(), serviceWorker(), devDemo(), precompress()],
   resolve: { alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Pre-bundling rewrites unkernel's new URL(..., import.meta.url) asset and worker paths, so the kernel cannot find them.
   optimizeDeps: { exclude: ["unkernel"] },

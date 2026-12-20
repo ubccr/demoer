@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { checkSupport, createKernel, resetHttpDisk } from "unkernel/web";
+import type { createKernel } from "unkernel/web";
 import { config, demoName } from "./config";
 import { connectServiceWorker, hasStaleWorker, resetServiceWorker, waitForApp } from "./proxy";
 
 export type Kernel = Awaited<ReturnType<typeof createKernel>>;
+
+// Loaded apart from the page's own code, which then shows the guide without waiting for it.
+const unkernel = () => import("unkernel/web");
 export type Phase = "off" | "busy" | "on" | "fault";
 /** "unreachable" means the page has no service worker to carry the app's requests. */
 export type AppState = "waiting" | "ready" | "unreachable";
@@ -13,6 +16,8 @@ export interface Machine {
   status: string;
   vm?: Kernel;
   app: AppState;
+  /** While app is "waiting": how long, in milliseconds, and why the last try failed. */
+  appWait?: { waited: number; error: string };
   unsupported?: string[];
 }
 
@@ -43,6 +48,7 @@ export async function start() {
   const started = performance.now();
   const seconds = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
   try {
+    const { checkSupport, createKernel } = await unkernel();
     const support = await checkSupport();
     if (!support.ok) {
       update({ phase: "fault", status: "This browser can't run the machine.", unsupported: support.problems });
@@ -78,14 +84,14 @@ export async function start() {
       update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm });
       return;
     }
-    update({ status: `Kernel up in ${kernelUp}, connecting the ${config.app.title} tab…`, vm });
+    update({ phase: "on", status: `Kernel up in ${kernelUp}, connecting the ${config.app.title} tab…`, vm });
     if (!(await proxied)) {
-      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "unreachable" });
+      update({ status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "unreachable" });
       return;
     }
-    update({ status: `Kernel up in ${kernelUp}, starting ${config.app.title}…` });
-    await waitForApp(vm, config.app.port, config.app.path);
-    update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready" });
+    update({ status: `Kernel up in ${kernelUp}, waiting for ${config.app.title}…` });
+    await waitForApp(vm, config.app.port, config.app.path, (waited, error) => update({ appWait: { waited, error } }));
+    update({ status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready", appWait: undefined });
   } catch (err) {
     update({ phase: "fault", status: `The machine failed to start: ${err instanceof Error ? err.message : err}` });
   }
@@ -93,6 +99,6 @@ export async function start() {
 
 export async function reset() {
   await machine.vm?.stop();
-  await resetHttpDisk(DISK_STORE);
+  await (await unkernel()).resetHttpDisk(DISK_STORE);
   location.reload();
 }

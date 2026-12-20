@@ -5,6 +5,7 @@ import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
 import { bundleFiles } from "./embedded";
 import { isPageAsset } from "./pages";
+import { imageState, staleMessage } from "./sources";
 
 const notFound = () => new Response("Not found\n", { status: 404 });
 
@@ -54,9 +55,17 @@ export function demoRoutes(demo: string) {
 
   let timer: Timer | undefined;
   const changed = new Set<string>();
+  const isImage = (file: string) => file === "image" || file.startsWith(`image${path.sep}`);
+  let staleShown = false;
   const notify = () => {
     const files = [...changed];
     changed.clear();
+    if (files.includes(".demoer")) staleShown = false;
+    if (files.some(isImage) && !staleShown) {
+      const image = imageState(demo);
+      if (image.state === "stale") console.log(`${shown(paths.disk)}: ${staleMessage(demo, image)}. Until then the page boots the old image.`);
+      staleShown = image.state === "stale";
+    }
     const reload = files.some((file) => file === "demo.json" || file === ".demoer");
     if (!reload && !files.some((file) => file.startsWith("pages"))) return;
     let content: ReturnType<typeof readContent>;
@@ -80,7 +89,7 @@ export function demoRoutes(demo: string) {
 
   fs.mkdirSync(path.dirname(paths.disk), { recursive: true });
   const watchers = [
-    fs.watch(paths.dir, { recursive: true }, (_, file) => file && !file.startsWith("image") && queue(file)),
+    fs.watch(paths.dir, { recursive: true }, (_, file) => file && queue(file)),
     fs.watch(path.dirname(paths.disk), (_, file) => file === "disk.img" && queue(".demoer")),
   ];
 
