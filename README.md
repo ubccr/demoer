@@ -2,19 +2,24 @@
 
 Demoer turns an application into a hands-on tutorial that runs entirely in the visitor's browser. The page shows your instructions beside a real Linux machine: terminals, and your app's web interface in a tab. The machine is [unkernel](https://github.com/pithings/unkernel), Linux compiled to WebAssembly, so there is no server to run: the built site is static files.
 
-Each folder in `demos/` is one demo, and every command takes its name. Each demo builds to its own static site, so several can be served side by side (see [Hosting](#hosting)).
+`demoer` is one program that creates, builds and serves demos; you don't need this repository, Bun or Node to use it. A project is a folder with a `demos/` folder in it, and each folder in `demos/` is one demo. Each demo builds to its own static site, so several can be served side by side (see [Hosting](#hosting)).
+
+This repository is itself a project, with two example demos:
 
 | Demo | Shows |
 | --- | --- |
-| [`nginx`](demos/nginx) | A web server. Small enough to read in a minute; start a new demo from it. |
+| [`nginx`](demos/nginx) | A web server. Small enough to read in a minute; `demoer add` starts a new demo from it by default. |
 | [`grendel`](demos/grendel) | [Grendel](https://github.com/ubccr/grendel) provisioning a cluster of QEMU nodes, with Redfish and IPMI BMCs. Run `sh demos/grendel/image/build-bin.sh` once before its image; it needs Go, Docker and an arm64 C toolchain. |
 
 ## Make a demo
 
-1. `bun install` (Bun 1.5 or later).
-2. `bun run new <name>` copies `demos/nginx` to `demos/<name>`; edit it from there.
-3. `bun run image <name>` to build the machine's disk, then `bun run dev <name>` and open http://localhost:5173/.
-4. `bun run check <name>` finds mistakes in `demo.json` and the pages; `build` runs it too, and stops on errors.
+1. Download `demoer` for Linux or macOS (x64 or arm64) from the releases, and put it on your `PATH`. On macOS, the binary is not signed yet: clear the quarantine flag once with `xattr -d com.apple.quarantine demoer`.
+2. In a new folder, `demoer add <name>` creates `demos/<name>` from the `nginx` template (`--from blank` for an empty machine), and adds `.demoer/` and `dist/` to `.gitignore`.
+3. `demoer image <name>` builds the machine's disk, then `demoer serve <name>` serves it at http://localhost:5173/. The page updates as you edit the pages, and reloads when `demo.json` or the disk changes.
+4. `demoer check <name>` finds mistakes in `demo.json` and the pages; `build` runs it too, and stops on errors.
+5. `demoer build <name>` writes the site to `dist/<name>/`, ready to host.
+
+Run commands anywhere inside the project; `demoer` finds it by looking for `demos/` in the current folder and the ones above.
 
 ## A demo's folder
 
@@ -50,11 +55,11 @@ demos/<name>/
 
 Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lists, and alerts such as `> [!TIP]`. Each page's first `#` heading is its title in the guide's contents menu, and `[text](#3)` links to page 3. Code blocks get a copy button. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
 
-`bun run demoer page add <name> "Title" --at 3` inserts a page 3, renumbering the files after it and every `#N` link to them; `bun run demoer page move <name> 5 2` moves page 5 to 2 the same way.
+`demoer page add <name> "Title" --at 3` inserts a page 3, renumbering the files after it and every `#N` link to them; `demoer page move <name> 5 2` moves page 5 to 2 the same way.
 
 ### `image/setup.sh`
 
-`bun run image <name>` boots unkernel's Debian 13 (arm64) machine under Bun with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk. A failed build leaves the previous disk as it was, and with `--debug` it opens a root shell in the build machine at the point of failure. Lines that `setup.sh` prints starting with `==> ` get the build's elapsed time in front, so they work as step markers.
+`demoer image <name>` boots unkernel's Debian 13 (arm64) machine with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk, kept in `.demoer/images/<name>/disk.img`. Output goes to plain pipes, not a terminal, so tools print no colors or progress bars, and a command that waits for input gets end of input instead of hanging. A failed build leaves the previous disk as it was, and with `--debug` it opens a root shell in the build machine at the point of failure. Lines that `setup.sh` prints starting with `==> ` get the build's elapsed time in front, so they work as step markers.
 
 Things to know when writing it:
 
@@ -62,29 +67,34 @@ Things to know when writing it:
 - Packages try to start their services as they install. Write an `/usr/sbin/policy-rc.d` that exits 101 first, and remove it at the end, as the example does.
 - The kernel has no IPv6. Remove `listen [::]` lines and similar from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
-- `bun run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser. `--mount` adds the `image/` folder at `/mnt/src`, to try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
+- `demoer shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser. `--mount` adds the `image/` folder at `/mnt/src`, to try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
 
 ## Commands
 
-Every command is `bun run demoer <command>`; `bun run demoer --help` lists them, and `bun run demoer <command> --help` explains one. The common ones also have a shortcut, `bun run <command>`.
+`demoer --help` lists the commands, and `demoer <command> --help` explains one. The demo's name can be left out when `demos/` holds a single demo.
 
 | Command | Does |
 | --- | --- |
-| `new <name> [--from <demo>] [--title <text>]` | Creates `demos/<name>` from a copy of another demo, `nginx` unless `--from` says otherwise. Files git ignores, such as built binaries, are left out. |
+| `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
 | `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image is built and newer than the files in `image/`. Every demo when the name is left out. |
 | `list` | Each demo with its title, page count and whether its disk image is built. |
 | `page add <name> <title> [--at <n>]`, `page move <name> <from> <to>` | Insert or reorder pages, renumbering files and links. |
-| `image <name> [--debug]` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
+| `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
-| `dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
-| `build <name> [--no-check]` | Checks the demo, then writes the site to `dist/<name>/`. |
-| `preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
+| `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit. |
+| `build <name> [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. |
+| `preview <name> [--port <n>]` | Serves `dist/<name>/` at http://localhost:4173/. |
 
-The name can be left out when `demos/` holds a single demo. Arguments after it go to Vite for `dev`, `build` and `preview`, as in `bun run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
+To serve two demos at once, give the second its own `--port`. Service workers only run on `localhost` or over HTTPS, so when `serve` runs on another machine, reach it through an SSH tunnel (`ssh -L 5173:localhost:5173 host`) rather than by its address, or the app tab cannot connect.
 
-`bun run test` runs the CLI's tests, then builds the nginx demo and runs the end-to-end tests in Chromium and WebKit. The end-to-end tests need `bunx playwright install chromium webkit` once. `bun run typecheck` checks the TypeScript.
+## Developing Demoer
 
-Service workers only run on `localhost` or over HTTPS. When the dev server runs on another machine, reach it through an SSH tunnel (`ssh -L 5173:localhost:5173 host`) rather than by its address, or the app tab cannot connect.
+The web app and the CLI live here, and need Bun 1.5 or later: run `bun install` once. In this repository, `bun run demoer <command>` runs the CLI from source, and `bun run <command>` is a shortcut for the common ones.
+
+- `bun run build:app` builds the web app, with no demo in it, into `.demoer/app/`. `demoer build` and `serve` put a demo's config and pages into its page; run it again after changing `src/`.
+- `bun run dev` serves the app with Vite's hot reload, with a demo from `demos/` served as `demoer serve` would; set `DEMO=<name>` when there are several.
+- `bun run release` compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 180 MB. `bun run release linux-arm64` builds just one. The `nginx` template is `demos/nginx`, and `blank` is `templates/blank`.
+- `bun run test` builds the app, runs the CLI's tests, then runs the end-to-end tests in Chromium and WebKit against a built nginx demo, and in Chromium against `serve`. They need the nginx disk (`bun run image nginx`) and `bunx playwright install chromium webkit` once. `bun run typecheck` checks the TypeScript.
 
 ## Hosting
 

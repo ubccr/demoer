@@ -1,16 +1,21 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
-if (!existsSync("public/_demoer/images/nginx/disk.img")) throw new Error("No disk image for the nginx demo the tests use: run bun run image nginx first.");
+if (!existsSync(".demoer/images/nginx/disk.img")) throw new Error("No disk image for the nginx demo the tests use: run bun run image nginx first.");
+
+const desktop = (device: string, baseURL: string) => ({ ...devices[device], viewport: { width: 1280, height: 800 }, baseURL });
 
 export default defineConfig({
   testDir: "test",
   timeout: 90_000,
   workers: 2,
-  use: { baseURL: "http://localhost:4173", viewport: { width: 1280, height: 800 } },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } } },
+    { name: "chromium", use: desktop("Desktop Chrome", "http://localhost:4173") },
+    { name: "webkit", use: desktop("Desktop Safari", "http://localhost:4173") },
+    { name: "serve", use: desktop("Desktop Chrome", "http://localhost:4174") },
   ],
-  webServer: { command: "bun run build nginx && bun run preview nginx --port 4173 --strictPort", url: "http://localhost:4173/_demoer/", reuseExistingServer: false },
+  webServer: [
+    { command: "bun cli/main.ts build nginx && bun cli/main.ts preview nginx --port 4173", url: "http://localhost:4173/_demoer/", reuseExistingServer: false },
+    { command: "bun cli/main.ts serve nginx --port 4174", url: "http://localhost:4174/_demoer/", reuseExistingServer: false },
+  ],
 });

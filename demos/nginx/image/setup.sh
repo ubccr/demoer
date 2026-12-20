@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs as root inside the unkernel Debian guest (npm run image), with demo/image mounted read-only at /mnt/src.
+# demoer image runs this as root in a Debian machine, with the demo's image/ folder mounted read-only at /mnt/src.
 set -eu
 
 # Package scripts would start their services in the build VM; they start when the demo boots instead.

@@ -2,7 +2,7 @@ import { Command } from "@commander-js/extra-typings";
 import fs from "node:fs";
 import path from "node:path";
 import { imageState } from "../lib/check";
-import { demoPaths, listDemos, parseConfig, root } from "../lib/demos";
+import { demoPaths, listDemos, parseConfig } from "../lib/demos";
 import { readPageFiles } from "../lib/pages";
 
 export const list = new Command("list")
@@ -20,7 +20,7 @@ export const list = new Command("list")
         image.state === "stale" ? `image older than ${path.relative(paths.image, image.newer)}` : image.state === "built" ? "image built" : "no image",
       ];
     });
-    if (!rows.length) return console.log(`No demos in ${path.relative(process.cwd(), path.join(root, "demos")) || "demos"}/ yet: create one with demoer new <name>.`);
+    if (!rows.length) return console.log("No demos yet: create one with demoer add <name>.");
     const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
     for (const row of rows) console.log(row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd());
   });

@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { demoPaths, parseConfig, root } from "./demos";
+import { demoPaths, parseConfig, shown } from "./demos";
 import { CliError } from "./errors";
 import { contiguousCount, findLinks, findTitle, readPageFiles } from "./pages";
 
 export interface Problem {
   severity: "error" | "warning";
-  /** Relative to the repository root. */
+  /** Relative to the project folder. */
   file: string;
   line?: number;
   message: string;
@@ -16,7 +16,7 @@ export function checkDemo(demo: string): Problem[] {
   const paths = demoPaths(demo);
   const problems: Problem[] = [];
   const add = (severity: Problem["severity"], file: string, message: string, line?: number) =>
-    problems.push({ severity, file: path.relative(root, file), message, line });
+    problems.push({ severity, file: shown(file), message, line });
 
   const configText = fs.readFileSync(paths.config, "utf8");
   const config = parseConfig(configText);
@@ -63,7 +63,7 @@ export function checkDemo(demo: string): Problem[] {
   if (!fs.existsSync(paths.setup)) add("error", paths.setup, "missing: demoer image runs it to build the machine's disk");
   const image = imageState(demo);
   if (image.state === "missing") add("error", paths.disk, `not built: run demoer image ${demo}`);
-  else if (image.state === "stale") add("warning", paths.disk, `older than ${path.relative(root, image.newer)}: run demoer image ${demo} to rebuild it`);
+  else if (image.state === "stale") add("warning", paths.disk, `older than ${shown(image.newer)}: run demoer image ${demo} to rebuild it`);
 
   return problems;
 }

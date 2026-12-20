@@ -10,7 +10,7 @@ export const check = new Command("check")
   .argument("[demo]", "the demo to check; every demo when left out")
   .action((name) => {
     const demos = name === undefined ? listDemos() : [resolveDemo(name)];
-    if (!demos.length) throw new CliError("demos/ has no demo yet: create one with demoer new <name>.");
+    if (!demos.length) throw new CliError("demos/ has no demo yet: create one with demoer add <name>.");
     let errors = 0;
     let warnings = 0;
     for (const demo of demos) {

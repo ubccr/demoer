@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import zlib from "node:zlib";
+import unkernel from "unkernel/package.json" with { type: "json" };
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,8 +9,11 @@ import path from "node:path";
 const MAIN = path.join(import.meta.dirname, "main.ts");
 let root: string;
 
+// A Debian image in a cache of its own, so the tests neither download one nor depend on this computer's cache.
+const env = () => ({ ...process.env, DEMOER_ROOT: root, UNKERNEL_CACHE_DIR: path.join(root, "cache") });
+
 function demoer(...args: string[]) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...args], { cwd: root, env: { ...process.env, DEMOER_ROOT: root }, encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...args], { cwd: root, env: env(), encoding: "utf8" });
   return { status, out: stdout + stderr };
 }
 
@@ -33,13 +38,14 @@ function makeDemo(name = "alpha") {
   write(`demos/${name}/pages/2.md`, "# Two\n\nBack to [the start](#1). ![Diagram](diagram.png)\n");
   write(`demos/${name}/pages/diagram.png`, "png");
   write(`demos/${name}/image/setup.sh`, "#!/bin/sh\n");
-  write(`public/_demoer/images/${name}/disk.img`, "");
+  write(`.demoer/images/${name}/disk.img`, "");
   const later = new Date(Date.now() + 60_000);
-  fs.utimesSync(path.join(root, `public/_demoer/images/${name}/disk.img`), later, later);
+  fs.utimesSync(path.join(root, `.demoer/images/${name}/disk.img`), later, later);
 }
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "demoer-cli-"));
+  write(`cache/v${unkernel.version}/debian.erofs`, "debian");
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -89,12 +95,12 @@ describe("check", () => {
   test("reports a missing image as an error and an outdated one as a warning", () => {
     makeDemo();
     makeDemo("beta");
-    fs.rmSync(path.join(root, "public/_demoer/images/alpha/disk.img"));
+    fs.rmSync(path.join(root, ".demoer/images/alpha/disk.img"));
     const later = new Date(Date.now() + 120_000);
     fs.utimesSync(path.join(root, "demos/beta/image/setup.sh"), later, later);
     const { status, out } = demoer("check");
-    expect(out).toContain("public/_demoer/images/alpha/disk.img: error: not built: run demoer image alpha");
-    expect(out).toContain("public/_demoer/images/beta/disk.img: warning: older than demos/beta/image/setup.sh");
+    expect(out).toContain(".demoer/images/alpha/disk.img: error: not built: run demoer image alpha");
+    expect(out).toContain(".demoer/images/beta/disk.img: warning: older than demos/beta/image/setup.sh");
     expect(out).toContain("Checked 2 demos: 1 error, 1 warning.");
     expect(status).toBe(1);
   });
@@ -145,14 +151,14 @@ describe("page", () => {
   });
 });
 
-describe("new", () => {
+describe("add", () => {
   test("copies a demo, leaving out what git ignores, and sets the title", () => {
     makeDemo();
     write("demos/alpha/image/bin/big", "binary");
     write("demos/alpha/image/.gitignore", "bin/\n");
     spawnSync("git", ["init", "-q"], { cwd: root });
-    const { status, out } = demoer("new", "my-demo", "--from", "alpha", "--title", 'Say "hi"');
-    expect(out).toContain("Created demos/my-demo from demos/alpha.");
+    const { status, out } = demoer("add", "my-demo", "--from", "alpha", "--title", 'Say "hi"');
+    expect(out).toContain("Created demos/my-demo from alpha.");
     expect(status).toBe(0);
     expect(JSON.parse(read("demos/my-demo/demo.json"))).toEqual({ ...CONFIG, title: 'Say "hi"' });
     expect(read("demos/my-demo/pages/1.md")).toBe(read("demos/alpha/pages/1.md"));
@@ -160,9 +166,20 @@ describe("new", () => {
     expect(fs.existsSync(path.join(root, "demos/my-demo/image/bin/big"))).toBe(false);
   });
 
+  test("starts a project from a template in a folder without one", () => {
+    fs.writeFileSync(path.join(root, ".gitignore"), "node_modules/");
+    const { status, out } = demoer("add", "intro", "--from", "blank");
+    expect(out).toContain("Created demos/intro from blank.");
+    expect(status).toBe(0);
+    expect(read(".gitignore")).toBe("node_modules/\n.demoer/\ndist/\n");
+    expect(JSON.parse(read("demos/intro/demo.json")).title).toBe("Intro");
+    expect(demoer("check").out).toContain("Checked intro: 1 error, 0 warnings.");
+    expect(demoer("add", "x", "--from", "nope").out).toContain("No template or demo is called nope. The templates are nginx and blank, and the demos intro.");
+  });
+
   test("refuses a name that exists or cannot be a subdomain", () => {
     makeDemo();
-    expect(demoer("new", "alpha", "--from", "alpha").out).toContain("demos/alpha already exists.");
+    expect(demoer("add", "alpha", "--from", "alpha").out).toContain("demos/alpha already exists.");
     expect(demoer("new", "My_Demo", "--from", "alpha").out).toContain("use lowercase letters, digits and hyphens");
   });
 });
@@ -170,7 +187,7 @@ describe("new", () => {
 test("list shows each demo's title, pages and image", () => {
   makeDemo();
   makeDemo("beta");
-  fs.rmSync(path.join(root, "public/_demoer/images/beta/disk.img"));
+  fs.rmSync(path.join(root, ".demoer/images/beta/disk.img"));
   expect(demoer("list").out).toBe("alpha  Alpha  2 pages  image built\nbeta   Alpha  2 pages  no image\n");
 });
 
@@ -185,4 +202,79 @@ test("asks for the demo when there are several", () => {
   makeDemo("beta");
   expect(demoer("check", "gamma").out).toContain("There is no demos/gamma/demo.json. The demos are: alpha, beta.");
   expect(demoer("image").out).toContain("Name the demo, one of: alpha, beta.");
+});
+
+test("finds the project from a folder inside it", () => {
+  makeDemo();
+  const { DEMOER_ROOT, ...rest } = env();
+  const { stdout } = spawnSync(process.execPath, [MAIN, "list"], { cwd: path.join(root, "demos/alpha/pages"), env: rest, encoding: "utf8" });
+  expect(stdout).toBe("alpha  Alpha  2 pages  image built\n");
+});
+
+describe("build", () => {
+  test("writes the app with the demo in its page, the page images and both disk images", () => {
+    makeDemo();
+    makeDemo("beta");
+    write("demos/alpha/pages/2.md", "# Two\n\n![Diagram](diagram.png) </script>, grep '^\\s*$' and $` stay text\n");
+    write("dist/alpha/_demoer/images/beta/disk.img", "stale");
+    const disk = path.join(root, ".demoer/images/alpha/disk.img");
+    fs.truncateSync(disk, 1 << 30);
+    const { status, out } = demoer("build", "alpha");
+    expect(out).toContain("Built dist/alpha/");
+    expect(status).toBe(0);
+
+    const index = read("dist/alpha/_demoer/index.html");
+    const json = index.match(/<script type="application\/json" id="demoer-content">(.*?)<\/script>/)?.[1] ?? "";
+    expect(JSON.parse(json)).toEqual({ name: "alpha", config: CONFIG, pages: [{ title: "One", markdown: read("demos/alpha/pages/1.md") }, { title: "Two", markdown: read("demos/alpha/pages/2.md") }] });
+    expect(index).toContain("<title>Alpha</title>");
+    expect(zlib.gunzipSync(fs.readFileSync(path.join(root, "dist/alpha/_demoer/index.html.gz"))).toString()).toBe(index);
+    expect(read("dist/alpha/_demoer/content/diagram.png")).toBe("png");
+    expect(read("dist/alpha/_demoer/images/debian.erofs")).toBe("debian");
+    expect(fs.existsSync(path.join(root, "dist/alpha/sw.js"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "dist/alpha/_demoer/images/beta"))).toBe(false);
+
+    const copy = fs.statSync(path.join(root, "dist/alpha/_demoer/images/alpha/disk.img"));
+    expect(copy.size).toBe(1 << 30);
+    expect(copy.blocks).toBe(0);
+    expect(Math.floor(copy.mtimeMs / 1000)).toBe(Math.floor(fs.statSync(disk).mtimeMs / 1000));
+  });
+});
+
+describe("serve", () => {
+  test("serves the demo with ETags and byte ranges, and sends changed pages to open pages", async () => {
+    makeDemo();
+    fs.truncateSync(path.join(root, ".demoer/images/alpha/disk.img"), 4096);
+    const server = Bun.spawn([process.execPath, MAIN, "serve", "--port", "0"], { cwd: root, env: env(), stdout: "pipe", stderr: "inherit" });
+    try {
+      const reader = server.stdout.getReader();
+      let printed = "";
+      while (!printed.includes("Ctrl-C")) printed += new TextDecoder().decode((await reader.read()).value);
+      const base = printed.match(/at (http:\/\/\S+?)\/? /)![1];
+
+      const page = await (await fetch(`${base}/_demoer/`)).text();
+      expect(page).toContain(`"markdown":"# One`);
+      expect(page).toContain("/_demoer/live");
+
+      const whole = await fetch(`${base}/_demoer/images/alpha/disk.img`);
+      const etag = whole.headers.get("etag")!;
+      expect(etag).toMatch(/^"[0-9a-f]+-1000"$/);
+      await whole.body?.cancel();
+      const part = await fetch(`${base}/_demoer/images/alpha/disk.img`, { headers: { Range: "bytes=1024-2047" } });
+      expect([part.status, part.headers.get("content-range"), (await part.arrayBuffer()).byteLength]).toEqual([206, "bytes 1024-2047/4096", 1024]);
+      expect((await fetch(`${base}/_demoer/images/alpha/disk.img`, { headers: { "If-None-Match": etag } })).status).toBe(304);
+      expect(await (await fetch(`${base}/_demoer/content/diagram.png`)).text()).toBe("png");
+      expect((await fetch(`${base}/_demoer/content/1.md`)).status).toBe(404);
+
+      const live = (await fetch(`${base}/_demoer/live`)).body!.getReader();
+      let events = "";
+      while (!events.includes("event: hello")) events += new TextDecoder().decode((await live.read()).value);
+      write("demos/alpha/pages/1.md", "# Changed\n");
+      while (!events.includes("event: content")) events += new TextDecoder().decode((await live.read()).value);
+      expect(events).toContain(`"title":"Changed"`);
+      await live.cancel();
+    } finally {
+      server.kill();
+      await server.exited;
+    }
+  });
 });

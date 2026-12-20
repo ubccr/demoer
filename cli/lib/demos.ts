@@ -3,29 +3,43 @@ import path from "node:path";
 import { AppSchema, type DemoConfig, DemoSchema, TerminalSchema } from "../../src/lib/demo-schema";
 import { CliError } from "./errors";
 
-// DEMOER_ROOT points the CLI at another checkout, as the tests do with temporary demos.
-export const root = path.resolve(process.env.DEMOER_ROOT ?? path.join(import.meta.dirname, "../.."));
-export const demosDir = path.join(root, "demos");
-export const imagesDir = path.join(root, "public/_demoer/images");
-export const distroImage = path.join(imagesDir, "debian.erofs");
+/** The nearest folder, from start up, that holds a demos/ folder; DEMOER_ROOT overrides the search, as the tests do. */
+export function findProject(start = process.cwd()) {
+  if (process.env.DEMOER_ROOT) return path.resolve(process.env.DEMOER_ROOT);
+  for (let dir = path.resolve(start); ; dir = path.dirname(dir)) {
+    if (fs.statSync(path.join(dir, "demos"), { throwIfNoEntry: false })?.isDirectory()) return dir;
+    if (path.dirname(dir) === dir) return undefined;
+  }
+}
+
+export function projectRoot() {
+  const root = findProject();
+  if (!root) throw new CliError("No demos/ folder here or in a folder above: run demoer add <name> to start a project in this folder.");
+  return root;
+}
 
 export function demoPaths(demo: string) {
-  const dir = path.join(demosDir, demo);
+  const root = projectRoot();
+  const dir = path.join(root, "demos", demo);
   return {
     dir,
     config: path.join(dir, "demo.json"),
     pages: path.join(dir, "pages"),
     image: path.join(dir, "image"),
     setup: path.join(dir, "image/setup.sh"),
-    disk: path.join(imagesDir, demo, "disk.img"),
+    disk: path.join(root, ".demoer/images", demo, "disk.img"),
+    dist: path.join(root, "dist", demo),
   };
 }
 
+/** A path relative to the project, for messages. */
+export const shown = (file: string) => path.relative(projectRoot(), file) || ".";
+
 export function listDemos() {
-  if (!fs.existsSync(demosDir)) return [];
+  const demos = path.join(projectRoot(), "demos");
   return fs
-    .readdirSync(demosDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && fs.existsSync(demoPaths(entry.name).config))
+    .readdirSync(demos, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(demos, entry.name, "demo.json")))
     .map((entry) => entry.name)
     .sort();
 }
@@ -35,7 +49,7 @@ export function resolveDemo(name: string | undefined) {
   const demos = listDemos();
   if (name === undefined) {
     if (demos.length === 1) return demos[0];
-    throw new CliError(demos.length ? `Name the demo, one of: ${demos.join(", ")}.` : "demos/ has no demo yet: create one with demoer new <name>.");
+    throw new CliError(demos.length ? `Name the demo, one of: ${demos.join(", ")}.` : "demos/ has no demo yet: create one with demoer add <name>.");
   }
   if (!demos.includes(name)) throw new CliError(`There is no demos/${name}/demo.json. The demos are: ${demos.join(", ") || "none"}.`);
   return name;
@@ -70,5 +84,5 @@ export function readConfig(demo: string): DemoConfig {
   const file = demoPaths(demo).config;
   const result = parseConfig(fs.readFileSync(file, "utf8"));
   if (result.ok) return result.config;
-  throw new CliError(`${path.relative(root, file)} is not valid:\n${result.problems.map((p) => `  ${p.message}`).join("\n")}\nRun demoer check ${demo} for details.`);
+  throw new CliError(`${shown(file)} is not valid:\n${result.problems.map((p) => `  ${p.message}`).join("\n")}\nRun demoer check ${demo} for details.`);
 }

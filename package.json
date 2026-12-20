@@ -4,15 +4,18 @@
   "type": "module",
   "scripts": {
     "demoer": "bun cli/main.ts",
-    "new": "bun cli/main.ts new",
+    "add": "bun cli/main.ts add",
     "check": "bun cli/main.ts check",
     "image": "bun cli/main.ts image",
     "shell": "bun cli/main.ts shell",
-    "dev": "bun cli/main.ts dev",
+    "serve": "bun cli/main.ts serve",
     "build": "bun cli/main.ts build",
     "preview": "bun cli/main.ts preview",
+    "dev": "VITE_CONFIG_NATIVE_IGNORE_WARNING=true bun --bun vite",
+    "build:app": "VITE_CONFIG_NATIVE_IGNORE_WARNING=true bun --bun vite build",
+    "release": "bun scripts/release.ts",
     "typecheck": "tsc -p .",
-    "test": "bun test && bun --bun playwright test"
+    "test": "bun run build:app && bun test && bun --bun playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

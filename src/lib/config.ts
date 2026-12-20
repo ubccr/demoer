@@ -1,6 +1,6 @@
-import demo from "@demo/demo.json";
-import type { DemoConfig } from "./demo-schema";
+import { initialContent } from "./content";
 
 export type { AppConfig, DemoConfig, TerminalConfig } from "./demo-schema";
 
-export const config: DemoConfig = demo;
+export const config = initialContent.config;
+export const demoName = initialContent.name;

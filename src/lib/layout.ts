@@ -1,11 +1,11 @@
 import { normalizeWorkspaceModel, type TabNode, type WorkspaceModel, type WorkspaceModelInput, type WorkspaceNode } from "react-resizable-panels";
-import { config } from "~/lib/config";
+import { config, demoName } from "~/lib/config";
 
 export type View = { kind: "guide" } | { kind: "terminal"; index: number } | { kind: "app" };
 export type Model = WorkspaceModel<View>;
 
 export const BOTTOM = "bottom";
-const STORAGE_KEY = `demoer-layout-${__DEMO__}`;
+const STORAGE_KEY = `demoer-layout-${demoName}`;
 
 const tab = (id: string, title: string, data: View): TabNode<View> => ({ id, title, data, disableClose: true });
 

@@ -2,32 +2,10 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
-
-const demo = process.env.DEMO;
-if (!demo) throw new Error("Run Vite through bun run dev, build or preview <demo>.");
-
-const CHUNK = 1 << 20;
-const ZERO = Buffer.alloc(CHUNK);
-
-// Writes only the non-zero chunks, so the disk image keeps its holes and dist/ stays the size of its data rather than 4 GiB.
-function copySparse(from: string, to: string) {
-  const src = fs.openSync(from, "r");
-  const dst = fs.openSync(to, "w");
-  const buf = Buffer.alloc(CHUNK);
-  const { size, atime, mtime } = fs.fstatSync(src);
-  for (let pos = 0; pos < size; pos += CHUNK) {
-    const n = fs.readSync(src, buf, 0, CHUNK, pos);
-    if (!buf.subarray(0, n).equals(ZERO.subarray(0, n))) fs.writeSync(dst, buf, 0, n, pos);
-  }
-  fs.ftruncateSync(dst, size);
-  fs.closeSync(src);
-  fs.closeSync(dst);
-  // nginx derives the ETag from the modification time, and visitors' saved changes are dropped when an image's ETag changes, so a rebuild must not give an unchanged image a new one.
-  fs.utimesSync(to, atime, mtime);
-}
 
 // nginx compresses only text/html unless configured otherwise, and unkernel.wasm is 12 MiB raw against 4.5 MiB gzipped.
 function precompress(): Plugin {
@@ -50,52 +28,53 @@ function precompress(): Plugin {
   };
 }
 
-// public/_demoer/images/ holds debian.erofs, shared by every demo, and a folder of disk images per demo.
-function isOtherDemosImage(relative: string) {
-  const [top, sub, folder, ...rest] = relative.split(path.sep);
-  return top === "_demoer" && sub === "images" && rest.length > 0 && folder !== demo;
-}
-
-function copyPublic(): Plugin {
-  let publicDir = "";
-  let outDir = "";
+/** While developing the app, serves the demo named by DEMO (or the only one) as demoer serve does, with Vite answering for the app's code. */
+function devDemo(): Plugin {
+  let routes: ReturnType<typeof import("./cli/lib/server").demoRoutes> | undefined;
+  let content: typeof import("./cli/lib/content") | undefined;
+  let live = "";
+  let demo = "";
   return {
-    name: "demoer:copy-public",
-    apply: "build",
-    configResolved(config) {
-      publicDir = config.publicDir;
-      outDir = path.resolve(config.root, config.build.outDir);
+    name: "demoer:dev-demo",
+    apply: "serve",
+    async configureServer(server) {
+      const { resolveDemo } = await import("./cli/lib/demos");
+      const { demoRoutes, LIVE_SCRIPT } = await import("./cli/lib/server");
+      live = LIVE_SCRIPT;
+      content = await import("./cli/lib/content");
+      demo = resolveDemo(process.env.DEMO);
+      routes = demoRoutes(demo, { appIndex: () => "" });
+      server.httpServer?.on("close", () => routes?.close());
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url?.startsWith("/_demoer/index.html") || req.url === "/_demoer/" || !routes) return next();
+        const response = await routes.handle(new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers as Record<string, string> }));
+        if (!response) return next();
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        if (!response.body) return res.end();
+        Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream).pipe(res);
+      });
     },
-    closeBundle() {
-      for (const entry of fs.readdirSync(publicDir, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile()) continue;
-        const from = path.join(entry.parentPath, entry.name);
-        const relative = path.relative(publicDir, from);
-        if (isOtherDemosImage(relative)) continue;
-        const to = path.join(outDir, relative);
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        copySparse(from, to);
-      }
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        if (!content || ctx.path !== "/_demoer/index.html") return html;
+        return content.renderIndex(html, content.readContent(demo), live);
+      },
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), copyPublic(), precompress()],
-  resolve: {
-    alias: {
-      "~": fileURLToPath(new URL("./src", import.meta.url)),
-      "@demo": fileURLToPath(new URL(`./demos/${demo}`, import.meta.url)),
-    },
-  },
-  define: { __DEMO__: JSON.stringify(demo) },
+  plugins: [react(), tailwindcss(), devDemo(), precompress()],
+  resolve: { alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Pre-bundling rewrites unkernel's new URL(..., import.meta.url) asset and worker paths, so the kernel cannot find them.
   optimizeDeps: { exclude: ["unkernel"] },
   server: { port: 5173, strictPort: true },
   build: {
-    outDir: `dist/${demo}`,
+    // demoer build and demoer serve put a demo's content into this one build; the release embeds it in the binary.
+    outDir: ".demoer/app",
+    emptyOutDir: true,
     assetsDir: "_demoer/assets",
-    copyPublicDir: false,
     // unkernel's own JavaScript is about 1.7 MB and the page cannot boot without it, so splitting would not help.
     chunkSizeWarningLimit: 2500,
     rolldownOptions: { input: ["index.html", "_demoer/index.html"] },

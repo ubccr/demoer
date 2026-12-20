@@ -80,3 +80,6 @@ export function renumberLinks(text: string, renumber: (page: number) => number) 
 }
 
 export const pagePath = (dir: string, page: number) => path.join(dir, `${page}.md`);
+
+/** Whether a file directly in pages/ is published beside the pages, at /_demoer/content/<name>. */
+export const isPageImage = (name: string) => !name.includes("/") && !name.startsWith(".") && !name.endsWith(".md");
