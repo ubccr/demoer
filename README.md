@@ -58,12 +58,13 @@ A project is any folder with a `demos/` folder in it, and each folder in `demos/
 
 ### Examples
 
-This repository is itself a project, with two demos:
+This repository is itself a project, with three demos:
 
 | Demo | Shows |
 | --- | --- |
 | [`nginx`](demos/nginx) | A web server. It is short enough to read in a minute, and it is the template `demoer add` starts from. |
 | [`prometheus`](demos/prometheus) | Prometheus, node_exporter and Alertmanager: PromQL queries, graphs of the machine under load, recording rules, and alerts that fire into a notifications panel. |
+| [`slurm`](demos/slurm) | A four-node Slurm cluster with accounting in MariaDB: batch jobs, arrays and dependencies, limits, and draining and losing nodes. |
 
 ## Writing a demo
 

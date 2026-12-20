@@ -1,0 +1,4 @@
+[mariadbd]
+innodb_buffer_pool_size = 32M
+performance_schema = OFF
+skip-name-resolve

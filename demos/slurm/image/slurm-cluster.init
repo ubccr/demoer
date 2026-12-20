@@ -1,0 +1,73 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          slurm-cluster
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: munge, MariaDB, slurmdbd, slurmctld and the compute nodes, in order
+### END INIT INFO
+
+READY=/run/slurm-cluster.ready
+LOG=/var/log/slurm/startup.log
+
+wait_until() {
+  tries=$1
+  shift
+  until "$@"; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 0.5
+  done
+}
+
+slurmdbd_listening() {
+  bash -c ': </dev/tcp/127.0.0.1/6819' 2>/dev/null
+}
+
+nodes_registered() {
+  states=$(sinfo -h -N -o %t 2>/dev/null) && [ -n "$states" ] && ! printf '%s\n' "$states" | grep -q -e unk -e '\*'
+}
+
+start_all() {
+  /etc/init.d/munge start
+  /etc/init.d/mariadb start
+  /etc/init.d/slurmdbd start
+  # slurmdbd listens a few seconds after its init script returns, and a slurmctld that starts first rejects jobs until it reconnects.
+  wait_until 120 slurmdbd_listening || echo "slurmdbd is not listening on port 6819"
+  /etc/init.d/slurmctld start
+  /etc/init.d/slurm-nodes start
+  wait_until 120 nodes_registered || echo "Not every node registered with slurmctld"
+  sinfo
+  touch "$READY"
+}
+
+case "$1" in
+  start)
+    rm -f "$READY"
+    # Slurm resolves even numeric addresses with AI_ADDRCONFIG, which fails while loopback is the only interface, as in the browser, where the machine has no network.
+    if ! ip link show cluster0 >/dev/null 2>&1; then
+      ip link add cluster0 type dummy
+      ip addr add 10.10.0.1/24 dev cluster0
+      ip link set cluster0 up
+    fi
+    # In the background, so the boot, and the terminals that wait for it, need not wait for the cluster.
+    start_all </dev/null >"$LOG" 2>&1 &
+    ;;
+  stop)
+    rm -f "$READY"
+    /etc/init.d/slurm-nodes stop
+    /etc/init.d/slurmctld stop
+    /etc/init.d/slurmdbd stop
+    /etc/init.d/mariadb stop
+    /etc/init.d/munge stop
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  *)
+    echo "usage: $0 {start|stop|restart}" >&2
+    exit 1
+    ;;
+esac

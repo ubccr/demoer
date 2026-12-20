@@ -1,0 +1,43 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          slurm-nodes
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:
+# Default-Stop:
+# Short-Description: The four compute nodes, each a slurmd with its own hostname, started by /etc/init.d/slurm-cluster
+### END INIT INFO
+
+ALL="node01 node02 node03 node04"
+
+start() {
+  node=$1
+  [ -f "/run/slurmd-$node.pid" ] && kill -0 "$(cat "/run/slurmd-$node.pid")" 2>/dev/null && return 0
+  mkdir -p "/var/lib/slurm/slurmd/$node"
+  # A UTS namespace gives the slurmd, and every job step it starts, the node's name as its hostname.
+  unshare --uts sh -c "hostname $node && exec /usr/sbin/slurmd -N $node"
+}
+
+stop() {
+  node=$1
+  start-stop-daemon --stop --quiet --pidfile "/run/slurmd-$node.pid" --remove-pidfile --retry 10
+}
+
+action=$1
+shift
+nodes=${*:-$ALL}
+
+case "$action" in
+  start) for node in $nodes; do start "$node"; done ;;
+  stop) for node in $nodes; do stop "$node"; done ;;
+  restart) for node in $nodes; do stop "$node"; start "$node"; done ;;
+  status)
+    for node in $nodes; do
+      if start-stop-daemon --status --pidfile "/run/slurmd-$node.pid"; then echo "$node: running"; else echo "$node: stopped"; fi
+    done
+    ;;
+  *)
+    echo "usage: $0 {start|stop|restart|status} [node...]" >&2
+    exit 1
+    ;;
+esac

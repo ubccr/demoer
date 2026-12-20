@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
+  "title": "Slurm",
+  "memoryMiB": 1024,
+  "terminals": [
+    { "title": "Shell" },
+    { "title": "Queue", "command": ["watch", "-n", "2", "-t", "sinfo; echo; squeue"], "readOnly": true },
+    { "title": "Controller log", "command": ["tail", "-n", "30", "-F", "/var/log/slurm/slurmctld.log"], "readOnly": true }
+  ]
+}
