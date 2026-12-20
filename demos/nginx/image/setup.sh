@@ -8,7 +8,7 @@ chmod 755 /usr/sbin/policy-rc.d
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends nginx-light curl >/dev/null
+apt-get install -y -qq --no-install-recommends nginx-light curl
 
 # The unkernel kernel has no IPv6, and nginx refuses to start when a listen socket fails.
 sed -i '/listen \[::\]/d' /etc/nginx/sites-available/default
@@ -19,5 +19,5 @@ rm -f /var/www/html/index.nginx-debian.html
 chown -R user:user /var/www/html
 usermod -aG adm user
 
-update-rc.d nginx defaults >/dev/null
+update-rc.d nginx defaults
 rm /usr/sbin/policy-rc.d
