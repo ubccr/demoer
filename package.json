@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "image": "node scripts/demoer.mjs image",
-    "dev": "node scripts/demoer.mjs dev",
-    "build": "node scripts/demoer.mjs build",
-    "preview": "node scripts/demoer.mjs preview",
-    "test": "playwright test",
-    "shell": "node scripts/demoer.mjs shell"
+    "image": "bun scripts/demoer.mjs image",
+    "dev": "bun scripts/demoer.mjs dev",
+    "build": "bun scripts/demoer.mjs build",
+    "preview": "bun scripts/demoer.mjs preview",
+    "test": "bun --bun playwright test",
+    "shell": "bun scripts/demoer.mjs shell"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -42,5 +42,5 @@
     "typescript": "^7.0.0",
     "vite": "^8.4.4"
   },
-  "packageManager": "pnpm@11.5.2"
+  "packageManager": "bun@1.5.0"
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 const demo = process.env.DEMO;
-if (!demo) throw new Error("Run Vite through pnpm run dev, build or preview <demo>.");
+if (!demo) throw new Error("Run Vite through bun run dev, build or preview <demo>.");
 
 const CHUNK = 1 << 20;
 

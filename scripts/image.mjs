@@ -5,7 +5,7 @@ import { bundledBoot, createImageFromKwsparse, createKernel, directBackend, fetc
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const demo = process.env.DEMO;
-if (!demo) throw new Error("Run this as pnpm run image <demo>.");
+if (!demo) throw new Error("Run this as bun run image <demo>.");
 const source = `${root}demos/${demo}`;
 const config = JSON.parse(readFileSync(`${source}/demo.json`, "utf8"));
 const out = `${root}public/_demoer/images`;

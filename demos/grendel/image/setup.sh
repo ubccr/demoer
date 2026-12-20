@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs as root inside the unkernel Debian guest (pnpm run image grendel), with demos/grendel/image mounted read-only at /mnt/src.
+# Runs as root inside the unkernel Debian guest (bun run image grendel), with demos/grendel/image mounted read-only at /mnt/src.
 set -eu
 
 src=/mnt/src

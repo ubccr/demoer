@@ -11,9 +11,9 @@ Each folder in `demos/` is one demo, and every command takes its name. Each demo
 
 ## Make a demo
 
-1. `pnpm install` (Node 24 or later).
+1. `bun install` (Bun 1.5 or later).
 2. Copy `demos/nginx` to `demos/<name>` and edit it.
-3. `pnpm run image <name>` to build the machine's disk, then `pnpm run dev <name>` and open http://localhost:5173/.
+3. `bun run image <name>` to build the machine's disk, then `bun run dev <name>` and open http://localhost:5173/.
 
 ## A demo's folder
 
@@ -51,7 +51,7 @@ Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lis
 
 ### `image/setup.sh`
 
-`pnpm run image <name>` boots unkernel's Debian 13 (arm64) machine under Node with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk.
+`bun run image <name>` boots unkernel's Debian 13 (arm64) machine under Bun with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk.
 
 Things to know when writing it:
 
@@ -59,20 +59,20 @@ Things to know when writing it:
 - Packages try to start their services as they install. Write an `/usr/sbin/policy-rc.d` that exits 101 first, and remove it at the end, as the example does.
 - The kernel has no IPv6. Remove `listen [::]` lines and similar from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
-- `pnpm run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser.
+- `bun run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `pnpm run image <name>` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
-| `pnpm run dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
-| `pnpm run build <name>` | Writes the site to `dist/<name>/`. |
-| `pnpm run preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
-| `pnpm run shell <name>` | Boots the built disk in your terminal. |
-| `pnpm run test` | Builds the nginx demo, then runs the end-to-end tests in Chromium and WebKit. Needs `pnpm exec playwright install chromium webkit` once. |
+| `bun run image <name>` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
+| `bun run dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
+| `bun run build <name>` | Writes the site to `dist/<name>/`. |
+| `bun run preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
+| `bun run shell <name>` | Boots the built disk in your terminal. |
+| `bun run test` | Builds the nginx demo, then runs the end-to-end tests in Chromium and WebKit. Needs `bunx playwright install chromium webkit` once. |
 
-The name can be left out when `demos/` holds a single demo. Arguments after it go to the tool, as in `pnpm run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
+The name can be left out when `demos/` holds a single demo. Arguments after it go to the tool, as in `bun run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
 
 Service workers only run on `localhost` or over HTTPS. When the dev server runs on another machine, reach it through an SSH tunnel (`ssh -L 5173:localhost:5173 host`) rather than by its address, or the app tab cannot connect.
 
