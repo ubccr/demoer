@@ -4,18 +4,25 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BUNDLES, repo } from "../cli/lib/embedded";
+import { finish, showOutput, step } from "../cli/lib/progress";
 
 const TARGETS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : TARGETS;
 for (const target of targets) if (!TARGETS.includes(target)) throw new Error(`Unknown target ${target}: use ${TARGETS.join(", ")}.`);
 
 const out = path.join(repo, ".demoer/release");
-const run = (command: string[]) => {
-  const { status } = spawnSync(command[0], command.slice(1), { cwd: repo, stdio: "inherit" });
-  if (status !== 0) process.exit(status ?? 1);
-};
+/** Runs a command under a spinner, showing its output only if it fails. */
+async function run(text: string, done: string, command: string[]) {
+  const spinner = step(text);
+  const proc = Bun.spawn(command, { cwd: repo, stdout: "pipe", stderr: "pipe" });
+  const [out, err, status] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (status === 0) return spinner.done(done);
+  spinner.fail(`${text} failed`);
+  showOutput(`${out}${err}`.trimEnd().split("\n"));
+  process.exit(status);
+}
 
-run([process.execPath, "run", "build:app"]);
+await run("Building the web app", "Built the web app", [process.execPath, "run", "build:app"]);
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
@@ -43,9 +50,10 @@ fs.writeFileSync(entry, `${imports.join("\n")}\nglobalThis.__DEMOER_EMBEDDED__ =
 const sums: string[] = [];
 for (const target of targets) {
   const binary = path.join(out, `demoer-${target}`);
-  run([process.execPath, "build", "--compile", "--minify", `--target=bun-${target}`, entry, "--outfile", binary]);
+  await run(`Compiling demoer-${target}`, `Compiled demoer-${target}`, [process.execPath, "build", "--compile", "--minify", `--target=bun-${target}`, entry, "--outfile", binary]);
   sums.push(`${createHash("sha256").update(fs.readFileSync(binary)).digest("hex")}  ${path.basename(binary)}`);
 }
 fs.writeFileSync(path.join(out, "SHA256SUMS"), `${sums.join("\n")}\n`);
 fs.rmSync(entry);
-console.log(`Wrote ${targets.map((t) => `demoer-${t}`).join(", ")} and SHA256SUMS to ${path.relative(repo, out)}/.`);
+const size = (t: string) => `${Math.round(fs.statSync(path.join(out, `demoer-${t}`)).size / 2 ** 20)} MB`;
+finish(`Wrote ${targets.map((t) => `demoer-${t} (${size(t)})`).join(", ")} and SHA256SUMS to ${path.relative(repo, out)}/.`);

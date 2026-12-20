@@ -7,6 +7,7 @@ import { debianImage } from "./distro";
 import { bundleFiles } from "./embedded";
 import { copySparse } from "./files";
 import { isPageImage } from "./pages";
+import { step } from "./progress";
 
 /** Writes a demo's site into dist/<demo>/: the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
 export async function buildSite(demo: string) {
@@ -39,19 +40,26 @@ export async function buildSite(demo: string) {
     if (isPageImage(name)) write(`_demoer/content/${name}`, fs.readFileSync(path.join(paths.pages, name)));
   }
 
-  copyImage(await debianImage(), path.join(images, "debian.erofs"));
-  if (fs.existsSync(paths.disk)) copyImage(paths.disk, path.join(images, demo, "disk.img"));
+  await copyImage("the Debian image", await debianImage(), path.join(images, "debian.erofs"));
+  if (fs.existsSync(paths.disk)) await copyImage(`the ${demo} disk`, paths.disk, path.join(images, demo, "disk.img"));
   else console.warn(`${shown(paths.disk)} is not built, so the site has no machine: run demoer image ${demo}.`);
   for (const entry of fs.readdirSync(images)) if (entry !== "debian.erofs" && entry !== demo) fs.rmSync(path.join(images, entry), { recursive: true });
   return out;
 }
 
 /** Copies an image unless the copy already has its size and modification time, which nginx's ETag comes from. */
-function copyImage(from: string, to: string) {
+async function copyImage(label: string, from: string, to: string) {
   const source = fs.statSync(from);
   const copy = fs.statSync(to, { throwIfNoEntry: false });
   if (copy && copy.size === source.size && Math.floor(copy.mtimeMs / 1000) === Math.floor(source.mtimeMs / 1000)) return;
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  copySparse(from, `${to}.copying`);
-  fs.renameSync(`${to}.copying`, to);
+  const copying = step(`Copying ${label}`);
+  try {
+    await copySparse(from, `${to}.copying`, (fraction) => copying.message(`Copying ${label}: ${Math.round(fraction * 100)}%`));
+    fs.renameSync(`${to}.copying`, to);
+  } catch (err) {
+    copying.fail("Copy failed");
+    throw err;
+  }
+  copying.done(`Copied ${label}`);
 }

@@ -38,6 +38,7 @@
     "unkernel": "0.3.0-261130-3ef745b"
   },
   "devDependencies": {
+    "@clack/prompts": "^1.9.0",
     "@commander-js/extra-typings": "^15.1.0",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/typography": "^0.5.20",

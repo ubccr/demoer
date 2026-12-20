@@ -4,6 +4,7 @@ import { buildSite } from "../lib/build";
 import { checkDemo, formatProblem, requireNoErrors } from "../lib/check";
 import { demoPaths, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
+import { finish } from "../lib/progress";
 import { serveDemo, serveDir } from "../lib/server";
 
 const DEMO = "the demo, optional when demos/ holds only one";
@@ -41,7 +42,7 @@ export const build = new Command("build")
     if (check) requireNoErrors(demo);
     const started = performance.now();
     const out = await buildSite(demo);
-    console.log(`Built ${shown(out)}/ in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy it with its file times kept (rsync -aS), as deploy/nginx.conf explains.`);
+    finish(`Built ${shown(out)}/ in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy it with its file times kept (rsync -aS), as deploy/nginx.conf explains.`);
   });
 
 export const preview = new Command("preview")
