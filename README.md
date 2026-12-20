@@ -12,8 +12,9 @@ Each folder in `demos/` is one demo, and every command takes its name. Each demo
 ## Make a demo
 
 1. `bun install` (Bun 1.5 or later).
-2. Copy `demos/nginx` to `demos/<name>` and edit it.
+2. `bun run new <name>` copies `demos/nginx` to `demos/<name>`; edit it from there.
 3. `bun run image <name>` to build the machine's disk, then `bun run dev <name>` and open http://localhost:5173/.
+4. `bun run check <name>` finds mistakes in `demo.json` and the pages; `build` runs it too, and stops on errors.
 
 ## A demo's folder
 
@@ -49,9 +50,11 @@ demos/<name>/
 
 Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lists, and alerts such as `> [!TIP]`. Each page's first `#` heading is its title in the guide's contents menu, and `[text](#3)` links to page 3. Code blocks get a copy button. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
 
+`bun run demoer page add <name> "Title" --at 3` inserts a page 3, renumbering the files after it and every `#N` link to them; `bun run demoer page move <name> 5 2` moves page 5 to 2 the same way.
+
 ### `image/setup.sh`
 
-`bun run image <name>` boots unkernel's Debian 13 (arm64) machine under Bun with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk.
+`bun run image <name>` boots unkernel's Debian 13 (arm64) machine under Bun with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The disk it leaves behind is the demo's disk. A failed build leaves the previous disk as it was, and with `--debug` it opens a root shell in the build machine at the point of failure. Lines that `setup.sh` prints starting with `==> ` get the build's elapsed time in front, so they work as step markers.
 
 Things to know when writing it:
 
@@ -59,20 +62,27 @@ Things to know when writing it:
 - Packages try to start their services as they install. Write an `/usr/sbin/policy-rc.d` that exits 101 first, and remove it at the end, as the example does.
 - The kernel has no IPv6. Remove `listen [::]` lines and similar from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
-- `bun run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser.
+- `bun run shell <name>` boots the built disk in your terminal, with changes thrown away on exit, for checking an image without a browser. `--mount` adds the `image/` folder at `/mnt/src`, to try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
 
 ## Commands
 
+Every command is `bun run demoer <command>`; `bun run demoer --help` lists them, and `bun run demoer <command> --help` explains one. The common ones also have a shortcut, `bun run <command>`.
+
 | Command | Does |
 | --- | --- |
-| `bun run image <name>` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
-| `bun run dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
-| `bun run build <name>` | Writes the site to `dist/<name>/`. |
-| `bun run preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
-| `bun run shell <name>` | Boots the built disk in your terminal. |
-| `bun run test` | Builds the nginx demo, then runs the end-to-end tests in Chromium and WebKit. Needs `bunx playwright install chromium webkit` once. |
+| `new <name> [--from <demo>] [--title <text>]` | Creates `demos/<name>` from a copy of another demo, `nginx` unless `--from` says otherwise. Files git ignores, such as built binaries, are left out. |
+| `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image is built and newer than the files in `image/`. Every demo when the name is left out. |
+| `list` | Each demo with its title, page count and whether its disk image is built. |
+| `page add <name> <title> [--at <n>]`, `page move <name> <from> <to>` | Insert or reorder pages, renumbering files and links. |
+| `image <name> [--debug]` | Builds `public/_demoer/images/<name>/disk.img`. It also copies `debian.erofs`, the read-only system every demo shares, into `public/_demoer/images/`; unkernel downloads it once into `~/.cache/unkernel`. |
+| `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
+| `dev <name>` | Serves the demo at http://localhost:5173/ with live reload of pages and code. |
+| `build <name> [--no-check]` | Checks the demo, then writes the site to `dist/<name>/`. |
+| `preview <name>` | Serves `dist/<name>/` at http://localhost:4173/. |
 
-The name can be left out when `demos/` holds a single demo. Arguments after it go to the tool, as in `bun run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
+The name can be left out when `demos/` holds a single demo. Arguments after it go to Vite for `dev`, `build` and `preview`, as in `bun run dev grendel --host 0.0.0.0 --port 5174`. To serve two demos at once, give the second its own port.
+
+`bun run test` runs the CLI's tests, then builds the nginx demo and runs the end-to-end tests in Chromium and WebKit. The end-to-end tests need `bunx playwright install chromium webkit` once. `bun run typecheck` checks the TypeScript.
 
 Service workers only run on `localhost` or over HTTPS. When the dev server runs on another machine, reach it through an SSH tunnel (`ssh -L 5173:localhost:5173 host`) rather than by its address, or the app tab cannot connect.
 

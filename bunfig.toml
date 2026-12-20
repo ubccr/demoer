@@ -1,0 +1,3 @@
+[test]
+# test/ holds the Playwright suite, which bun test would otherwise pick up and fail on.
+root = "cli"

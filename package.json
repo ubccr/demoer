@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "image": "bun scripts/demoer.mjs image",
-    "dev": "bun scripts/demoer.mjs dev",
-    "build": "bun scripts/demoer.mjs build",
-    "preview": "bun scripts/demoer.mjs preview",
-    "test": "bun --bun playwright test",
-    "shell": "bun scripts/demoer.mjs shell"
+    "demoer": "bun cli/main.ts",
+    "new": "bun cli/main.ts new",
+    "check": "bun cli/main.ts check",
+    "image": "bun cli/main.ts image",
+    "shell": "bun cli/main.ts shell",
+    "dev": "bun cli/main.ts dev",
+    "build": "bun cli/main.ts build",
+    "preview": "bun cli/main.ts preview",
+    "typecheck": "tsc -p .",
+    "test": "bun test && bun --bun playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -31,16 +35,20 @@
     "unkernel": "0.3.0-261130-3ef745b"
   },
   "devDependencies": {
+    "@commander-js/extra-typings": "^15.1.0",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "commander": "^15.1.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.0",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "zod": "^4.6.7"
   },
   "packageManager": "bun@1.5.0"
 }

@@ -1,22 +1,6 @@
 import demo from "@demo/demo.json";
+import type { DemoConfig } from "./demo-schema";
 
-export interface TerminalConfig {
-  title: string;
-  command?: string[];
-  readOnly?: boolean;
-}
-
-export interface AppConfig {
-  title: string;
-  port: number;
-  path: string;
-}
-
-export interface DemoConfig {
-  title: string;
-  memoryMiB: number;
-  terminals: TerminalConfig[];
-  app?: AppConfig;
-}
+export type { AppConfig, DemoConfig, TerminalConfig } from "./demo-schema";
 
 export const config: DemoConfig = demo;
