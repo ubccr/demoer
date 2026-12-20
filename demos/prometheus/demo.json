@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
+  "title": "Prometheus",
+  "memoryMiB": 1024,
+  "terminals": [
+    { "title": "Shell" },
+    { "title": "Notifications", "command": ["tail", "-n", "50", "-F", "/var/log/alert-receiver.log"], "readOnly": true },
+    { "title": "Prometheus log", "command": ["tail", "-n", "20", "-F", "/var/log/prometheus.log"], "readOnly": true }
+  ],
+  "app": { "title": "Prometheus", "port": 9090, "path": "/query" }
+}

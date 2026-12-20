@@ -1,0 +1,19 @@
+#!/bin/sh
+# socat runs this once per connection, with the connection on stdin and stdout and the receiver's log on stderr.
+set -eu
+
+length=0
+cr=$(printf '\r')
+while IFS= read -r line; do
+  line=${line%"$cr"}
+  [ -n "$line" ] || break
+  case $line in
+    [Cc]ontent-[Ll]ength:*) length=${line#*:} length=${length# } ;;
+  esac
+done
+body=$(head -c "$length")
+printf 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+
+printf '%s' "$body" | jq -r --arg now "$(date +%H:%M:%S)" '
+  .alerts[] | "\($now)  \(.status | ascii_upcase | if . == "FIRING" then "🔥 FIRING  " else "✅ RESOLVED" end)  \(.labels.alertname)  \(.annotations.summary // "")"
+' >&2

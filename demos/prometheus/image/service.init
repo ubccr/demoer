@@ -1,0 +1,35 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          @NAME@
+# Required-Start:    $local_fs
+# Required-Stop:     $local_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: @NAME@, with its settings in /etc/default/@NAME@
+### END INIT INFO
+
+NAME=@NAME@
+PIDFILE=/run/$NAME.pid
+LOG=/var/log/$NAME.log
+. /etc/default/$NAME
+
+case "$1" in
+  start)
+    start-stop-daemon --start --quiet --background --make-pidfile --pidfile "$PIDFILE" --chuid "$RUN_AS" \
+      --output "$LOG" --exec "$DAEMON" -- $ARGS
+    ;;
+  stop)
+    start-stop-daemon --stop --quiet --pidfile "$PIDFILE" --remove-pidfile --retry 10
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  status)
+    if start-stop-daemon --status --pidfile "$PIDFILE"; then echo "$NAME is running"; else echo "$NAME is not running"; exit 3; fi
+    ;;
+  *)
+    echo "usage: $0 {start|stop|restart|status}" >&2
+    exit 1
+    ;;
+esac
