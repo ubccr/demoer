@@ -84,9 +84,9 @@ Each `dist/<name>/` is static and works from any web server that:
 - sends an ETag or Last-Modified that only changes when the file does;
 - serves it over HTTPS, at the root of its own origin: the demo owns every path on it.
 
-No COOP or COEP headers are needed.
+No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, `unkernel-*.wasm.gz` for the 12 MiB kernel among them; serve those to browsers that accept gzip, as nginx's `gzip_static` does.
 
-The disk image is a sparse 4 GiB file with a few hundred MiB of data. The build keeps its holes, so a built demo is about the size of its data. Copy it with a tool that does too, and that keeps file times, such as `rsync -aS dist/ server:/srv/demos/`.
+The disk image is a sparse 4 GiB file with a few hundred MiB of data. The build keeps its holes and its modification time, so a built demo is about the size of its data, and rebuilding leaves an unchanged image's ETag alone. Copy it with a tool that does too, and that keeps file times, such as `rsync -aS dist/ server:/srv/demos/`.
 
 [`deploy/nginx.conf`](deploy/nginx.conf) serves each demo on its own subdomain, `<name>.demos.example.org` from `/srv/demos/<name>/`, with a wildcard certificate.
 
