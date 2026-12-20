@@ -73,10 +73,11 @@ function CodeBlock({ children, node, className, ...props }: ComponentPropsWithou
 
   return (
     <div className="group relative">
-      <pre ref={pre} className={cn(className, target !== undefined && "pr-24")} {...props}>
+      <pre ref={pre} className={cn(className, target !== undefined && "pr-16")} {...props}>
         {children}
       </pre>
-      <div className="absolute top-2 right-2 flex items-center gap-1">
+      {/* A one-line block is 33px tall, so 5px from the top centers the 24px buttons on it, and on the first line of a longer one. */}
+      <div className="absolute top-1.25 right-1.25 flex items-center gap-1">
         <Button
           type="button"
           size="icon"
@@ -87,25 +88,25 @@ function CodeBlock({ children, node, className, ...props }: ComponentPropsWithou
           }}
           aria-label={copied ? "Copied" : "Copy code"}
           title={copied ? "Copied" : "Copy code"}
-          className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
         >
           {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
         </Button>
         {target !== undefined && (
           <Button
             type="button"
-            size="sm"
+            size="icon"
             variant="secondary"
             disabled={!vm}
             onClick={() => {
               runCommand(text());
               flashRan();
             }}
+            aria-label={ran ? "Ran" : `Run in the ${config.terminals[target].title} tab`}
             title={vm ? `Run in the ${config.terminals[target].title} tab` : "The machine is still booting"}
-            className="h-7 gap-1 px-2 text-xs"
+            className="size-6"
           >
             {ran ? <CheckIcon className="size-3.5" /> : <PlayIcon className="size-3.5" />}
-            Run
           </Button>
         )}
       </div>
