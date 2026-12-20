@@ -1,9 +1,9 @@
 // Builds the web app, then compiles demoer into one binary per platform in .demoer/release/, with the app, the templates and the kernel inside it.
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { BUNDLES, repo } from "../cli/lib/embedded";
+import { BUNDLES, bundleFiles, repo } from "../cli/lib/embedded";
+import { sourceFiles } from "../cli/lib/files";
 import { finish, showOutput, step } from "../cli/lib/progress";
 
 const TARGETS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
@@ -15,10 +15,10 @@ const out = path.join(repo, ".demoer/release");
 async function run(text: string, done: string, command: string[]) {
   const spinner = step(text);
   const proc = Bun.spawn(command, { cwd: repo, stdout: "pipe", stderr: "pipe" });
-  const [out, err, status] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  const [stdout, stderr, status] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (status === 0) return spinner.done(done);
   spinner.fail(`${text} failed`);
-  showOutput(`${out}${err}`.trimEnd().split("\n"));
+  showOutput(`${stdout}${stderr}`.trimEnd().split("\n"));
   process.exit(status);
 }
 
@@ -26,13 +26,8 @@ await run("Building the web app", "Built the web app", [process.execPath, "run",
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
-// Templates come from git, so files a demo's build script left in image/ stay out; the app is the build just made.
-function files(bundle: keyof typeof BUNDLES) {
-  const dir = path.join(repo, BUNDLES[bundle]);
-  if (bundle === "app") return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
-  const git = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", dir], { cwd: repo, encoding: "utf8" });
-  return git.stdout.split("\0").filter(Boolean).map((file) => path.relative(dir, path.join(repo, file)));
-}
+// Templates leave out what git ignores, such as files a demo's build script left in image/; the app is the build just made, which git ignores.
+const files = (bundle: keyof typeof BUNDLES) => (bundle === "app" ? [...bundleFiles("app").keys()] : sourceFiles(path.join(repo, BUNDLES[bundle])));
 
 const imports: string[] = [];
 const bundles: string[] = [];

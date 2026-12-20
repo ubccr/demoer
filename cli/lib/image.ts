@@ -6,7 +6,8 @@ import { demoPaths, readConfig, shown } from "./demos";
 import { debianImage } from "./distro";
 import { CliError } from "./errors";
 import { kernelPath } from "./kernel";
-import { finish, live, type LogStep, logStep, showOutput, type Step, step } from "./progress";
+import { saveSources, snapshotSources } from "./sources";
+import { finish, outputSteps, type Step, step } from "./progress";
 
 export const loadKernel = () => WebAssembly.compile(readFileSync(kernelPath));
 
@@ -20,6 +21,7 @@ export async function buildImage(demo: string, { debug = false } = {}) {
   const started = performance.now();
 
   mkdirSync(path.dirname(paths.disk), { recursive: true });
+  const sources = snapshotSources(demo);
   const distro = await debianImage();
   const building = `${paths.disk}.building`;
   let active: Step | undefined = step("Booting the build machine");
@@ -38,7 +40,7 @@ export async function buildImage(demo: string, { debug = false } = {}) {
     // Pipes rather than a terminal: programs that see a terminal ask it for its colors and cursor position, and those replies would land in the build log as text.
     const setup = await vm.spawn("sudo", ["sh", "-c", "exec sh /mnt/src/setup.sh 2>&1"], { pty: false });
     await setup.stdin.close();
-    const output = setupOutput(started);
+    const output = outputSteps("Running setup.sh");
     await Promise.all([setup.stdout.pipeTo(new WritableStream({ write: output.write })).catch(() => {}), setup.stderr.cancel().catch(() => {})]);
     const ended = await setup.ended;
     if (ended.type !== "exit" || ended.code !== 0) {
@@ -49,13 +51,14 @@ export async function buildImage(demo: string, { debug = false } = {}) {
       await attach(await vm.spawn("bash", ["-l"], { user: "root", cwd: "/mnt/src", cols: process.stdout.columns, rows: process.stdout.rows }));
       throw new CliError("Build discarded; the previous image, if any, is unchanged.");
     }
-    output.done();
+    output.done("setup.sh done");
 
     active = step("Saving the disk");
     await vm.sync();
     await vm.exec("sudo", ["poweroff"]).catch(() => {});
     await vm.exited;
     renameSync(building, paths.disk);
+    saveSources(demo, sources);
   } catch (err) {
     active?.fail("Stopped");
     vm?.stop();
@@ -66,52 +69,4 @@ export async function buildImage(demo: string, { debug = false } = {}) {
   const { size, blocks } = statSync(paths.disk);
   active.done("Saved the disk");
   finish(`Built ${shown(paths.disk)} in ${seconds(started)}: ${(size / 2 ** 30).toFixed(0)} GiB sparse, ${((blocks * 512) / 2 ** 20).toFixed(0)} MiB used`);
-}
-
-/** On a terminal, each "==> " line in setup.sh's output starts a spinner with the step's last lines under it, and the output is shown whole only on failure; elsewhere lines are printed as they come. */
-function setupOutput(started: number) {
-  const decoder = new TextDecoder();
-  const lines: string[] = [];
-  let partial = "";
-  let name = "Running setup.sh";
-  let current: LogStep = logStep(name);
-
-  const line = (text: string) => {
-    lines.push(text);
-    if (!live) {
-      if (text.startsWith("==> ")) name = text.slice(4);
-      return console.log(text.startsWith("==> ") ? `[${seconds(started)}] ${text}` : text);
-    }
-    if (text.startsWith("==> ")) {
-      const first = lines.length === 1;
-      if (!first) current.done(name);
-      name = text.slice(4);
-      // The first spinner, which stood for the time before setup.sh named a step, becomes that step.
-      if (first) current.message(name);
-      else current = logStep(name);
-    } else {
-      current.line(text);
-    }
-  };
-  const flush = () => {
-    if (partial) line(partial);
-    partial = "";
-  };
-
-  return {
-    write(bytes: Uint8Array) {
-      const pieces = (partial + decoder.decode(bytes, { stream: true })).split("\n");
-      partial = pieces.pop() ?? "";
-      for (const piece of pieces) line(piece.replace(/\r$/, ""));
-    },
-    done() {
-      flush();
-      current.done(live ? name : "setup.sh done");
-    },
-    fail() {
-      flush();
-      current.fail(`${name} failed`);
-      if (live) showOutput(lines);
-    },
-  };
 }

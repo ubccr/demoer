@@ -55,7 +55,7 @@ demos/<name>/
 
 Pages are Markdown, numbered from `1.md`, with GitHub's syntax: tables, task lists, and alerts such as `> [!TIP]`. Each page's first `#` heading is its title in the guide's contents menu, and `[text](#3)` links to page 3. Code blocks get a copy button. Put images beside the pages and link them relatively, as in `![Diagram](diagram.png)`.
 
-`demoer page add <name> "Title" --at 3` inserts a page 3, renumbering the files after it and every `#N` link to them; `demoer page move <name> 5 2` moves page 5 to 2 the same way.
+`demoer page add <name> "Title" --at 3` inserts a page 3, renumbering the files after it and every `#N` link to them, reference definitions included; `demoer page move <name> 5 2` moves page 5 to 2 the same way. The name can be left out when there is one demo.
 
 ### `image/setup.sh`
 
@@ -76,9 +76,9 @@ Things to know when writing it:
 | Command | Does |
 | --- | --- |
 | `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
-| `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image is built and newer than the files in `image/`. Every demo when the name is left out. |
+| `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image is built from the current files in `image/`, compared by content with the `sources.json` that `image` writes beside the disk, so a fresh clone's new file times don't count as changes. Every demo when the name is left out. |
 | `list` | Each demo with its title, page count and whether its disk image is built. |
-| `page add <name> <title> [--at <n>]`, `page move <name> <from> <to>` | Insert or reorder pages, renumbering files and links. |
+| `page add [name] <title> [--at <n>]`, `page move [name] <from> <to>` | Insert or reorder pages, renumbering files and links. |
 | `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit. |

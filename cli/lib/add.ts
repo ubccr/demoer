@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { demoPaths, findProject, listDemos } from "./demos";
 import { bundleFiles, TEMPLATES } from "./embedded";
 import { CliError } from "./errors";
+import { sourceFiles } from "./files";
 
 /** Copies a template or one of the project's demos to demos/<name> and sets its title, starting a project in the current folder when there is none; returns the new demo's folder. */
 export function addDemo(name: string, { from, title }: { from: string; title?: string }) {
@@ -15,7 +15,7 @@ export function addDemo(name: string, { from, title }: { from: string; title?: s
   const target = demoPaths(name).dir;
   if (fs.existsSync(target)) throw new CliError(`demos/${name} already exists.`);
 
-  const files = listDemos().includes(from) ? demoFiles(root, demoPaths(from).dir) : templateFiles(from);
+  const files = listDemos().includes(from) ? demoFiles(demoPaths(from).dir) : templateFiles(from);
   for (const [file, source] of files) {
     fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
     // Read and written, since copyFileSync cannot read the files inside a compiled binary.
@@ -42,17 +42,7 @@ function templateFiles(template: string) {
 }
 
 /** A demo's files by their path in its folder, leaving out what git ignores, such as the binaries a build script put in image/bin/. */
-function demoFiles(root: string, dir: string) {
-  const git = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", dir], { cwd: root, encoding: "utf8" });
-  const files =
-    git.status === 0
-      ? git.stdout.split("\0").filter(Boolean).map((file) => path.join(root, file))
-      : fs
-          .readdirSync(dir, { recursive: true, withFileTypes: true })
-          .filter((entry) => entry.isFile())
-          .map((entry) => path.join(entry.parentPath, entry.name));
-  return new Map(files.filter((file) => fs.existsSync(file)).map((file) => [path.relative(dir, file), file]));
-}
+const demoFiles = (dir: string) => new Map(sourceFiles(dir).map((file) => [file, path.join(dir, file)]));
 
 /** Replaces the title in place, keeping the rest of the file's formatting. */
 function setTitle(file: string, title: string) {

@@ -1,7 +1,6 @@
 import { Command, InvalidArgumentError } from "@commander-js/extra-typings";
 import { existsSync } from "node:fs";
 import { demoPaths, readConfig, resolveDemo } from "../lib/demos";
-import { debianImage } from "../lib/distro";
 import { CliError } from "../lib/errors";
 import { kernelPath } from "../lib/kernel";
 
@@ -22,6 +21,7 @@ export const shell = new Command("shell")
     const demo = resolveDemo(name);
     const paths = demoPaths(demo);
     if (!existsSync(paths.disk)) throw new CliError(`No disk image for ${demo}: run demoer image ${demo} first.`);
+    const { debianImage } = await import("../lib/distro");
     const args = ["--kernel", kernelPath, "--distro", await debianImage(), "--data", paths.disk, "--snapshot", "--mem", String(readConfig(demo).memoryMiB)];
     if (opts.mount) args.push("--mount", `${paths.image}:/mnt/src:ro`);
     for (const ports of opts.forward) {

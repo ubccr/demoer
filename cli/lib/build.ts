@@ -6,7 +6,7 @@ import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
 import { bundleFiles } from "./embedded";
 import { copySparse } from "./files";
-import { isPageImage } from "./pages";
+import { isPageAsset } from "./pages";
 import { step } from "./progress";
 
 /** Writes a demo's site into dist/<demo>/: the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
@@ -27,17 +27,18 @@ export async function buildSite(demo: string) {
     if (entry !== "images") fs.rmSync(path.join(out, "_demoer", entry), { recursive: true });
   }
 
-  for (const [relative, file] of bundleFiles("app")) {
+  const app = bundleFiles("app");
+  for (const [relative, file] of app) {
     if (relative === "_demoer/index.html" || relative === "_demoer/index.html.gz") continue;
     // Read and written, since copyFileSync cannot read the files inside a compiled binary.
     write(relative, fs.readFileSync(file));
   }
-  const index = renderIndex(fs.readFileSync(bundleFiles("app").get("_demoer/index.html")!, "utf8"), content);
+  const index = renderIndex(fs.readFileSync(app.get("_demoer/index.html")!, "utf8"), content);
   write("_demoer/index.html", index);
   write("_demoer/index.html.gz", zlib.gzipSync(index, { level: 9 }));
 
   for (const name of fs.existsSync(paths.pages) ? fs.readdirSync(paths.pages) : []) {
-    if (isPageImage(name)) write(`_demoer/content/${name}`, fs.readFileSync(path.join(paths.pages, name)));
+    if (isPageAsset(name)) write(`_demoer/content/${name}`, fs.readFileSync(path.join(paths.pages, name)));
   }
 
   await copyImage("the Debian image", await debianImage(), path.join(images, "debian.erofs"));

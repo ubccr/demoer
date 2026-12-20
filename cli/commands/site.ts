@@ -1,11 +1,7 @@
 import { Command, InvalidArgumentError } from "@commander-js/extra-typings";
 import { existsSync } from "node:fs";
-import { buildSite } from "../lib/build";
-import { checkDemo, formatProblem, requireNoErrors } from "../lib/check";
 import { demoPaths, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
-import { finish } from "../lib/progress";
-import { serveDemo, serveDir } from "../lib/server";
 
 const DEMO = "the demo, optional when demos/ holds only one";
 
@@ -26,8 +22,10 @@ export const serve = new Command("serve")
   .argument("[demo]", DEMO)
   .option("--port <port>", "the port to listen on", port, 5173)
   .option("--host <address>", "the address to listen on: 0.0.0.0 for every network", "localhost")
-  .action((name, opts) => {
+  .action(async (name, opts) => {
     const demo = resolveDemo(name);
+    // Imported as each command runs, so the others start without loading the server, the Markdown parser or clack.
+    const [{ checkDemo, formatProblem }, { serveDemo }] = await Promise.all([import("../lib/check"), import("../lib/server")]);
     for (const problem of checkDemo(demo)) console.log(formatProblem(problem));
     const server = serveDemo(demo, { port: opts.port, hostname: opts.host });
     console.log(`Serving ${demo} at ${listening(server, opts.host)} (Ctrl-C stops). Open pages update when you change its pages or demo.json.`);
@@ -39,6 +37,7 @@ export const build = new Command("build")
   .option("--no-check", "build even when demoer check finds errors")
   .action(async (name, { check }) => {
     const demo = resolveDemo(name);
+    const [{ requireNoErrors }, { buildSite }, { finish }] = await Promise.all([import("../lib/check"), import("../lib/build"), import("../lib/progress")]);
     if (check) requireNoErrors(demo);
     const started = performance.now();
     const out = await buildSite(demo);
@@ -50,10 +49,11 @@ export const preview = new Command("preview")
   .argument("[demo]", DEMO)
   .option("--port <port>", "the port to listen on", port, 4173)
   .option("--host <address>", "the address to listen on: 0.0.0.0 for every network", "localhost")
-  .action((name, opts) => {
+  .action(async (name, opts) => {
     const demo = resolveDemo(name);
     const out = demoPaths(demo).dist;
     if (!existsSync(out)) throw new CliError(`${shown(out)}/ is not built: run demoer build ${demo}.`);
+    const { serveDir } = await import("../lib/server");
     const server = serveDir(out, { port: opts.port, hostname: opts.host });
     console.log(`Serving ${shown(out)}/ at ${listening(server, opts.host)} (Ctrl-C stops).`);
   });

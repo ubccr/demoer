@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CliError } from "./errors";
-import { contiguousCount, pagePath, readPageFiles, renumberLinks } from "./pages";
+import { renumberLinks } from "./markdown";
+import { contiguousCount, pagePath, readPageFiles } from "./pages";
 
 function pageCount(dir: string) {
   const count = contiguousCount(readPageFiles(dir));

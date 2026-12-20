@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DemoContent } from "../../src/lib/demo-schema";
 import { demoPaths, readConfig } from "./demos";
-import { findTitle, readPageFiles } from "./pages";
+import { findTitle } from "./markdown";
+import { readPageFiles } from "./pages";
 
 /** The demo as the page reads it: its config, and its pages in order with their titles. */
 export function readContent(demo: string): DemoContent {
@@ -17,7 +18,7 @@ export function readContent(demo: string): DemoContent {
   return { name: demo, config: readConfig(demo), pages };
 }
 
-const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[c]};`);
+export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[c]};`);
 
 /** Puts the content in the app's index.html, where src/lib/content.ts reads it, and sets the title the tab shows before the app starts. */
 export function renderIndex(html: string, content: DemoContent, extraHead = "") {

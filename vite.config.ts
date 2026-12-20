@@ -2,7 +2,6 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
@@ -30,36 +29,28 @@ function precompress(): Plugin {
 
 /** While developing the app, serves the demo named by DEMO (or the only one) as demoer serve does, with Vite answering for the app's code. */
 function devDemo(): Plugin {
-  let routes: ReturnType<typeof import("./cli/lib/server").demoRoutes> | undefined;
-  let content: typeof import("./cli/lib/content") | undefined;
-  let live = "";
-  let demo = "";
+  let routes: import("./cli/lib/server").DemoRoutes | undefined;
+  let server: ReturnType<typeof import("./cli/lib/server").serveRoutes> | undefined;
   return {
     name: "demoer:dev-demo",
     apply: "serve",
-    async configureServer(server) {
+    async config() {
       const { resolveDemo } = await import("./cli/lib/demos");
-      const { demoRoutes, LIVE_SCRIPT } = await import("./cli/lib/server");
-      live = LIVE_SCRIPT;
-      content = await import("./cli/lib/content");
-      demo = resolveDemo(process.env.DEMO);
-      routes = demoRoutes(demo, { appIndex: () => "" });
-      server.httpServer?.on("close", () => routes?.close());
-      server.middlewares.use(async (req, res, next) => {
-        if (req.url?.startsWith("/_demoer/index.html") || req.url === "/_demoer/" || !routes) return next();
-        const response = await routes.handle(new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers as Record<string, string> }));
-        if (!response) return next();
-        res.writeHead(response.status, Object.fromEntries(response.headers));
-        if (!response.body) return res.end();
-        Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream).pipe(res);
+      const { demoRoutes, serveRoutes } = await import("./cli/lib/server");
+      routes = demoRoutes(resolveDemo(process.env.DEMO));
+      server = serveRoutes(routes, { port: 0, hostname: "localhost" });
+      const target = server.url.origin;
+      return { server: { proxy: { "/_demoer/live": target, "/_demoer/content/": target, "/_demoer/images/": target } } };
+    },
+    configureServer(vite) {
+      vite.httpServer?.on("close", () => {
+        routes?.close();
+        server?.stop(true);
       });
     },
     transformIndexHtml: {
       order: "pre",
-      handler(html, ctx) {
-        if (!content || ctx.path !== "/_demoer/index.html") return html;
-        return content.renderIndex(html, content.readContent(demo), live);
-      },
+      handler: (html, ctx) => (routes && ctx.path === "/_demoer/index.html" ? routes.page(html).html : html),
     },
   };
 }
@@ -71,7 +62,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ["unkernel"] },
   server: { port: 5173, strictPort: true },
   build: {
-    // demoer build and demoer serve put a demo's content into this one build; the release embeds it in the binary.
+    // No demo is built in: demoer build and serve put one into the page.
     outDir: ".demoer/app",
     emptyOutDir: true,
     assetsDir: "_demoer/assets",

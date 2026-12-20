@@ -7,11 +7,6 @@ const live = process.stdout.isTTY === true && process.env.CI !== "true";
 // clack catches Ctrl-C to draw its cancel message, which would otherwise leave the command running.
 const onCancel = () => process.exit(130);
 
-const fit = (text: string, room = 12) => {
-  const width = (process.stdout.columns || 80) - room;
-  return text.length > width ? `${text.slice(0, width - 1)}…` : text;
-};
-
 export interface Step {
   message(text: string): void;
   done(text: string): void;
@@ -29,7 +24,7 @@ export function step(text: string): Step {
   return { message: (t) => s.message(fit(t)), done: (t) => s.stop(fit(t)), fail: (t) => s.error(t) };
 }
 
-export interface LogStep extends Step {
+interface LogStep extends Step {
   /** Adds a line to the window of output under the spinner. */
   line(text: string): void;
 }
@@ -52,12 +47,11 @@ function clip(text: string, columns: number) {
   return `${out}…`;
 }
 
-/** A spinner like step's, with the last few lines of output in a window under it, which collapses when the step ends. */
-export function logStep(title: string, limit = 5): LogStep {
-  if (!live) {
-    console.log(title);
-    return { message() {}, line: (t) => console.log(t), done: (t) => console.log(t), fail: (t) => console.error(t) };
-  }
+/** Text cut to the terminal's width, less room columns for what is drawn beside it. */
+const fit = (text: string, room = 12) => clip(text, (process.stdout.columns || 80) - room);
+
+/** A spinner like step's, with the last few lines of output in a window under it, which collapses when the step ends; for a terminal only. */
+function logStep(title: string, limit = 5): LogStep {
   const out = process.stdout;
   const bar = styleText("gray", S_BAR);
   const started = performance.now();
@@ -108,6 +102,55 @@ export function logStep(title: string, limit = 5): LogStep {
   };
 }
 
+/** Shows a program's output as steps, each begun by a line starting with "==> ": on a terminal a spinner per step with its last lines under it, and the whole output again if it fails; elsewhere every line, with the elapsed time before each step. */
+export function outputSteps(first: string) {
+  const started = performance.now();
+  const decoder = new TextDecoder();
+  const lines: string[] = [];
+  let partial = "";
+  let name = first;
+  let current = live ? logStep(first) : undefined;
+  if (!current) console.log(first);
+
+  const line = (text: string) => {
+    lines.push(text);
+    const marker = text.startsWith("==> ") ? text.slice(4) : undefined;
+    if (!current) console.log(marker ? `[${((performance.now() - started) / 1000).toFixed(1)}s] ${text}` : text);
+    else if (marker === undefined) current.line(text);
+    // The first spinner, which stood for the time before the program named a step, becomes that step.
+    else if (lines.length === 1) current.message(marker);
+    else {
+      current.done(name);
+      current = logStep(marker);
+    }
+    if (marker) name = marker;
+  };
+  const flush = () => {
+    if (partial) line(partial);
+    partial = "";
+  };
+
+  return {
+    write(bytes: Uint8Array) {
+      const pieces = (partial + decoder.decode(bytes, { stream: true })).split("\n");
+      partial = pieces.pop() ?? "";
+      for (const piece of pieces) line(piece.replace(/\r$/, ""));
+    },
+    /** Ends the last step; summary is the line printed in its place when the output was not on a terminal. */
+    done(summary: string) {
+      flush();
+      if (current) current.done(name);
+      else console.log(summary);
+    },
+    fail() {
+      flush();
+      if (!current) return console.error(`${name} failed`);
+      current.fail(`${name} failed`);
+      showOutput(lines);
+    },
+  };
+}
+
 /** The line that ends a command's steps. */
 export function finish(text: string) {
   if (live) log.success(text);
@@ -122,12 +165,12 @@ export function bytes(text: string, total: number) {
     return { update() {}, done: (t: string) => console.log(t), fail: (t: string) => console.error(t) };
   }
   const bar = progress({ max: mib(total), style: "heavy", onCancel });
+  // The bar itself takes about 45 columns.
   bar.start(fit(text, 50));
   let shown = 0;
   return {
     update(loaded: number) {
       const now = Math.min(mib(loaded), mib(total));
-      // The bar itself takes about 45 columns.
       if (now > shown) bar.advance(now - shown, fit(`${text}: ${now} of ${mib(total)} MiB`, 50));
       shown = Math.max(shown, now);
     },
@@ -142,5 +185,3 @@ export function showOutput(lines: string[]) {
   if (live) log.message(lines.join("\n"), { spacing: 0 });
   else for (const line of lines) console.log(line);
 }
-
-export { live };

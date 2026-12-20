@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import unkernel from "unkernel/package.json" with { type: "json" };
 import fs from "node:fs";
@@ -73,7 +74,7 @@ describe("check", () => {
     makeDemo();
     write("demos/alpha/pages/4.md", "# Four\n\n[Nowhere](#9) [an anchor](#setup) [a file](notes.txt) ![Missing](missing.png) ![Nested](img/x.png)\n");
     write("demos/alpha/pages/intro.md", "# Intro\n");
-    write("demos/alpha/pages/3.md", "```sh\n# install it\n```\n\n# Three\n\n`[not a link](#99)`\n\n```\n[also not a link](#99)\n```\n");
+    write("demos/alpha/pages/3.md", "```sh\n# install it\n```\n\nThree\n=====\n\n`[not a link](#99)`\n\n    [indented code](#99)\n\n```\n[also not a link](#99)\n```\n\nSee [the end][end].\n\n[end]: #98\n");
     const { status, out } = demoer("check");
     expect(out).toContain("demos/alpha/pages/intro.md: error: pages are named by their number");
     expect(out).toContain("demos/alpha/pages/4.md:3: error: #9 links to a page that does not exist; the guide has 4");
@@ -81,7 +82,8 @@ describe("check", () => {
     expect(out).toContain("pages/4.md:3: error: notes.txt: only images are given a built URL");
     expect(out).toContain("pages/4.md:3: error: missing.png: no such file in pages/");
     expect(out).toContain("pages/4.md:3: error: img/x.png: the build only includes images directly in pages/");
-    expect(out).toContain(`pages/3.md:2: warning: the contents menu shows "install it"`);
+    expect(out).toContain("pages/3.md:16: error: #98 links to a page that does not exist");
+    expect(out).not.toContain("pages/3.md: warning: no \"# \" heading");
     expect(out).not.toContain("#99");
     expect(status).toBe(1);
   });
@@ -100,7 +102,7 @@ describe("check", () => {
     fs.utimesSync(path.join(root, "demos/beta/image/setup.sh"), later, later);
     const { status, out } = demoer("check");
     expect(out).toContain(".demoer/images/alpha/disk.img: error: not built: run demoer image alpha");
-    expect(out).toContain(".demoer/images/beta/disk.img: warning: older than demos/beta/image/setup.sh");
+    expect(out).toContain(".demoer/images/beta/disk.img: warning: demos/beta/image/setup.sh changed since it was built");
     expect(out).toContain("Checked 2 demos: 1 error, 1 warning.");
     expect(status).toBe(1);
   });
@@ -127,17 +129,20 @@ describe("page", () => {
     expect(demoer("check").status).toBe(0);
   });
 
-  test("add appends by default", () => {
+  test("add appends by default, and takes the only demo when it is left out", () => {
     makeDemo();
     demoer("page", "add", "alpha", "Wrap-up");
     expect(read("demos/alpha/pages/3.md")).toBe("# Wrap-up\n\n");
+    expect(demoer("page", "add", "Appendix").status).toBe(0);
+    expect(read("demos/alpha/pages/4.md")).toBe("# Appendix\n\n");
+    expect(demoer("page", "move", "1").out).toContain("Usage: demoer page move [demo] <from> <to>");
   });
 
   test("move reorders the pages and their links", () => {
     makeDemo();
-    write("demos/alpha/pages/3.md", "# Three\n\nSee [one](#1), [two](#2) and [three](#3). `[code](#1)`\n");
+    write("demos/alpha/pages/3.md", '# Three\n\nSee [one](#1), [two](#2 "not #1") and [three][3]. `[code](#1)`\n\n[3]: #3 "page #2"\n');
     expect(demoer("page", "move", "alpha", "3", "1").status).toBe(0);
-    expect(read("demos/alpha/pages/1.md")).toBe("# Three\n\nSee [one](#2), [two](#3) and [three](#1). `[code](#1)`\n");
+    expect(read("demos/alpha/pages/1.md")).toBe('# Three\n\nSee [one](#2), [two](#3 "not #1") and [three][3]. `[code](#1)`\n\n[3]: #1 "page #2"\n');
     expect(read("demos/alpha/pages/2.md")).toBe("# One\n\nSee [the next page](#3).\n");
     expect(read("demos/alpha/pages/3.md")).toBe("# Two\n\nBack to [the start](#2). ![Diagram](diagram.png)\n");
   });
@@ -145,7 +150,7 @@ describe("page", () => {
   test("rejects a page number that is not one", () => {
     makeDemo();
     const { status, out } = demoer("page", "add", "alpha", "X", "--at", "zero");
-    expect(out).toContain("Give a page number, 1 or more.");
+    expect(out).toContain("zero is not a page number: give 1 or more.");
     expect(status).toBe(1);
     expect(demoer("page", "move", "alpha", "1", "5").out).toContain("The new position must be from 1 to 2.");
   });
@@ -211,7 +216,38 @@ test("finds the project from a folder inside it", () => {
   expect(stdout).toBe("alpha  Alpha  2 pages  image built\n");
 });
 
+describe("image sources", () => {
+  test("judge an image by the content it was built from, not by file times", async () => {
+    makeDemo();
+    write("demos/alpha/image/data.txt", "data");
+    process.env.DEMOER_ROOT = root;
+    const { imageState, saveSources, snapshotSources } = await import("./lib/sources");
+    saveSources("alpha", snapshotSources("alpha"));
+    const later = new Date(Date.now() + 120_000);
+    fs.utimesSync(path.join(root, "demos/alpha/image/setup.sh"), later, later);
+    expect(imageState("alpha")).toEqual({ state: "built" });
+    write("demos/alpha/image/setup.sh", "#!/bin/sh\necho changed\n");
+    expect(imageState("alpha")).toMatchObject({ state: "stale", change: "changed" });
+    write("demos/alpha/image/setup.sh", "#!/bin/sh\n");
+    fs.rmSync(path.join(root, "demos/alpha/image/data.txt"));
+    expect(imageState("alpha")).toMatchObject({ state: "stale", change: "removed" });
+    write("demos/alpha/image/data.txt", "data");
+    write("demos/alpha/image/extra.txt", "new");
+    expect(imageState("alpha")).toMatchObject({ state: "stale", change: "added" });
+    delete process.env.DEMOER_ROOT;
+  });
+});
+
 describe("build", () => {
+  test("finds the Debian image where fetchDistro keeps it for a release URL", () => {
+    makeDemo();
+    fs.rmSync(path.join(root, "cache"), { recursive: true });
+    const tag = `url-${createHash("sha256").update(`https://github.com/pithings/unkernel/releases/download/v${unkernel.version}/`).digest("hex").slice(0, 12)}`;
+    write(`cache/${tag}/debian.erofs`, "debian from the URL cache");
+    expect(demoer("build", "alpha").status).toBe(0);
+    expect(read("dist/alpha/_demoer/images/debian.erofs")).toBe("debian from the URL cache");
+  });
+
   test("writes the app with the demo in its page, the page images and both disk images", () => {
     makeDemo();
     makeDemo("beta");
@@ -271,6 +307,15 @@ describe("serve", () => {
       write("demos/alpha/pages/1.md", "# Changed\n");
       while (!events.includes("event: content")) events += new TextDecoder().decode((await live.read()).value);
       expect(events).toContain(`"title":"Changed"`);
+
+      write("demos/alpha/demo.json", '{ "title": "Alpha", "memoryMiB": "lots", "terminals": [] }');
+      await Bun.sleep(300);
+      const broken = await fetch(`${base}/_demoer/`);
+      expect(broken.status).toBe(500);
+      expect(await broken.text()).toContain("memoryMiB: Invalid input");
+      write("demos/alpha/demo.json", `${JSON.stringify(CONFIG, null, 2)}\n`);
+      while (!events.includes("event: reload")) events += new TextDecoder().decode((await live.read()).value);
+      expect(events.match(/event: reload/g)).toHaveLength(1);
       await live.cancel();
     } finally {
       server.kill();

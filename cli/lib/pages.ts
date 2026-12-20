@@ -25,61 +25,7 @@ export function contiguousCount({ numbered }: PageFiles) {
   return numbered.size;
 }
 
-export interface Link {
-  target: string;
-  image: boolean;
-  /** 1-based. */
-  line: number;
-}
-
-const LINK = /(!?)\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
-const PAGE_LINK = /\]\(\s*#(\d+)\s*\)/g;
-
-/** Calls visit with each line outside fenced code blocks, with inline code spans blanked out so their text is never taken for a link. */
-function proseLines(text: string, visit: (masked: string, index: number) => void) {
-  let fence: string | undefined;
-  text.split("\n").forEach((line, index) => {
-    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
-    if (marker && (!fence || marker.startsWith(fence))) {
-      fence = fence ? undefined : marker;
-      return;
-    }
-    if (!fence) visit(line.replace(/(`+)[^`]*?\1/g, (code) => " ".repeat(code.length)), index);
-  });
-}
-
-export function findLinks(text: string): Link[] {
-  const links: Link[] = [];
-  proseLines(text, (masked, index) => {
-    for (const m of masked.matchAll(LINK)) links.push({ target: m[2], image: m[1] === "!", line: index + 1 });
-  });
-  return links;
-}
-
-/** The first "# " heading outside code blocks; the guide's contents menu takes the first "# " line even inside one. */
-export function findTitle(text: string) {
-  let title: string | undefined;
-  proseLines(text, (masked) => {
-    title ??= masked.match(/^# (.+)$/)?.[1].trim();
-  });
-  return title;
-}
-
-/** Rewrites each [text](#N) page link outside code to [text](#renumber(N)). */
-export function renumberLinks(text: string, renumber: (page: number) => number) {
-  const lines = text.split("\n");
-  proseLines(text, (masked, index) => {
-    let line = lines[index];
-    for (const m of [...masked.matchAll(PAGE_LINK)].reverse()) {
-      const start = m.index + m[0].indexOf("#") + 1;
-      line = line.slice(0, start) + renumber(Number(m[1])) + line.slice(start + m[1].length);
-    }
-    lines[index] = line;
-  });
-  return lines.join("\n");
-}
-
 export const pagePath = (dir: string, page: number) => path.join(dir, `${page}.md`);
 
-/** Whether a file directly in pages/ is published beside the pages, at /_demoer/content/<name>. */
-export const isPageImage = (name: string) => !name.includes("/") && !name.startsWith(".") && !name.endsWith(".md");
+/** Whether a file directly in pages/ is published at /_demoer/content/<name>: anything but the pages themselves. */
+export const isPageAsset = (name: string) => !name.includes("/") && !name.startsWith(".") && !name.endsWith(".md");

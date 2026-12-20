@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { demoPaths, parseConfig, shown } from "./demos";
 import { CliError } from "./errors";
-import { contiguousCount, findLinks, findTitle, readPageFiles } from "./pages";
+import { findLinks, findTitle } from "./markdown";
+import { contiguousCount, readPageFiles } from "./pages";
+import { imageState } from "./sources";
 
 export interface Problem {
   severity: "error" | "warning";
@@ -38,10 +40,7 @@ export function checkDemo(demo: string): Problem[] {
     for (const [page, name] of [...files.numbered].sort(([a], [b]) => a - b)) {
       const file = path.join(paths.pages, name);
       const text = fs.readFileSync(file, "utf8");
-      const title = findTitle(text);
-      const menuTitle = text.match(/^# (.+)$/m)?.[1].trim();
-      if (!title) add("warning", file, `no "# " heading, so the contents menu calls it "Page ${page}"`);
-      else if (menuTitle !== title) add("warning", file, `the contents menu shows "${menuTitle}", a "# " line in a code block, instead of the heading "${title}"`, lineOf(text, `# ${menuTitle}`));
+      if (!findTitle(text)) add("warning", file, `no "# " heading, so the contents menu calls it "Page ${page}"`);
 
       for (const link of findLinks(text)) {
         const { target, line } = link;
@@ -63,26 +62,12 @@ export function checkDemo(demo: string): Problem[] {
   if (!fs.existsSync(paths.setup)) add("error", paths.setup, "missing: demoer image runs it to build the machine's disk");
   const image = imageState(demo);
   if (image.state === "missing") add("error", paths.disk, `not built: run demoer image ${demo}`);
-  else if (image.state === "stale") add("warning", paths.disk, `older than ${shown(image.newer)}: run demoer image ${demo} to rebuild it`);
+  else if (image.state === "stale") add("warning", paths.disk, `${shown(image.file)} ${CHANGES[image.change]} since it was built: run demoer image ${demo} to rebuild it`);
 
   return problems;
 }
 
-export type ImageState = { state: "missing" } | { state: "built" } | { state: "stale"; newer: string };
-
-/** Whether disk.img exists, and if so whether any file in the demo's image/ folder changed after it was built. */
-export function imageState(demo: string): ImageState {
-  const paths = demoPaths(demo);
-  if (!fs.existsSync(paths.disk)) return { state: "missing" };
-  const built = fs.statSync(paths.disk).mtimeMs;
-  if (!fs.existsSync(paths.image)) return { state: "built" };
-  for (const entry of fs.readdirSync(paths.image, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const file = path.join(entry.parentPath, entry.name);
-    if (fs.statSync(file).mtimeMs > built) return { state: "stale", newer: file };
-  }
-  return { state: "built" };
-}
+const CHANGES = { changed: "changed", added: "was added", removed: "was removed" };
 
 export function formatProblem({ severity, file, line, message }: Problem) {
   return `${file}${line ? `:${line}` : ""}: ${severity}: ${message}`;
@@ -91,7 +76,7 @@ export function formatProblem({ severity, file, line, message }: Problem) {
 /** Prints the demo's problems, and throws if any is an error. */
 export function requireNoErrors(demo: string) {
   const problems = checkDemo(demo);
-  for (const problem of problems) console.error(formatProblem(problem));
+  for (const problem of problems) console.log(formatProblem(problem));
   const errors = problems.filter((p) => p.severity === "error").length;
   if (errors) throw new CliError(`${demo} has ${errors} ${errors === 1 ? "error" : "errors"}: fix them, or build anyway with --no-check.`);
 }

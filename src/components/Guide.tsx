@@ -3,7 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { MarkdownView } from "~/components/MarkdownView";
 import { Button } from "~/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
-import { usePages } from "~/lib/pages";
+import { useContent } from "~/lib/content";
 
 function usePageNumber(count: number) {
   const hash = useSyncExternalStore(
@@ -17,7 +17,7 @@ function usePageNumber(count: number) {
 }
 
 export function Guide() {
-  const pages = usePages();
+  const { pages } = useContent();
   const page = usePageNumber(pages.length);
   const scroller = useRef<HTMLDivElement>(null);
 
