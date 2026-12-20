@@ -58,12 +58,11 @@ A project is any folder with a `demos/` folder in it, and each folder in `demos/
 
 ### Examples
 
-This repository is itself a project, with two demos:
+This repository is itself a project, with one demo:
 
 | Demo | Shows |
 | --- | --- |
 | [`nginx`](demos/nginx) | A web server. It is short enough to read in a minute, and it is the template `demoer add` starts from. |
-| [`grendel`](demos/grendel) | [Grendel](https://github.com/ubccr/grendel) provisioning a cluster of QEMU nodes, with Redfish and IPMI BMCs. Run `sh demos/grendel/image/build-bin.sh` once before `demoer image grendel`. It needs Go, Docker and an arm64 C toolchain. |
 
 ## Writing a demo
 

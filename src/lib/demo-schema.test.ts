@@ -10,7 +10,7 @@ test("schema/demo.schema.json matches DemoSchema (bun run schema regenerates it)
 });
 
 test("the template and the bundled demos name the schema and follow it", () => {
-  for (const file of ["templates/blank/demo.json", "demos/nginx/demo.json", "demos/grendel/demo.json"]) {
+  for (const file of ["templates/blank/demo.json", "demos/nginx/demo.json"]) {
     const config = JSON.parse(read(file));
     expect(config.$schema).toBe(SCHEMA_URL);
     expect(DemoSchema.safeParse(config).success).toBe(true);
