@@ -39,8 +39,7 @@ async function relay(vm: Kernel, port: number, request: GuestHttpRequest, reply:
         // Before the worker gets the head, so the cookies are set when the page that asked reads document.cookie.
         cookies.apply(event.headers, pathname);
         post({ ...event, headers: fromGuestResponseHeaders(event.headers, { port }) });
-      }
-      else if (event.type === "end") post(event);
+      } else if (event.type === "end") post(event);
       else {
         const chunk = event.chunk.slice();
         post({ type: "data", chunk }, [chunk.buffer]);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AppCookies, defaultPath, type DocumentCookies, parseSetCookie, pathMatches } from "./cookies";
+import { AppCookies, type DocumentCookies, defaultPath, parseSetCookie, pathMatches } from "./cookies";
 import { afterTag, injectAfterHead } from "./inject";
 import { browserResponseHeaders, forwardedRequestHeaders, fromGuestResponseHeaders, sameOriginHeaders, toGuestRequestHeaders } from "./proxy-headers";
 
@@ -18,14 +18,21 @@ describe("request and response headers", () => {
       "content-length": "5",
       "proxy-authorization": "x",
     });
-    expect(forwardedRequestHeaders(headers).map(([n]) => n).sort()).toEqual(["accept", "range", "x-csrf-token", "x-requested-with"]);
+    expect(
+      forwardedRequestHeaders(headers)
+        .map(([n]) => n)
+        .sort(),
+    ).toEqual(["accept", "range", "x-csrf-token", "x-requested-with"]);
   });
 
   test("put back Origin and Referer, which a service worker does not see", () => {
     const origin = "https://demo.example.org";
     const of = (method: string, referrer: string, referrerPolicy = "strict-origin-when-cross-origin") => sameOriginHeaders({ method, referrer, referrerPolicy }, origin);
     expect(of("GET", `${origin}/admin/?q=1#top`)).toEqual([["referer", `${origin}/admin/?q=1`]]);
-    expect(of("POST", `${origin}/form`)).toEqual([["origin", origin], ["referer", `${origin}/form`]]);
+    expect(of("POST", `${origin}/form`)).toEqual([
+      ["origin", origin],
+      ["referer", `${origin}/form`],
+    ]);
     expect(of("POST", `${origin}/form`, "no-referrer")).toEqual([["origin", origin]]);
     expect(of("GET", `${origin}/deep/page`, "strict-origin")).toEqual([["referer", `${origin}/`]]);
     expect(of("GET", "")).toEqual([]);
@@ -62,7 +69,16 @@ describe("request and response headers", () => {
   });
 
   test("keep the cookies, length and encoding of a response from the browser", () => {
-    expect(browserResponseHeaders([["content-type", "text/html"], ["set-cookie", "a=1"], ["content-length", "9"], ["content-encoding", "gzip"], ["transfer-encoding", "chunked"], ["x-a", "b"]])).toEqual([
+    expect(
+      browserResponseHeaders([
+        ["content-type", "text/html"],
+        ["set-cookie", "a=1"],
+        ["content-length", "9"],
+        ["content-encoding", "gzip"],
+        ["transfer-encoding", "chunked"],
+        ["x-a", "b"],
+      ]),
+    ).toEqual([
       ["content-type", "text/html"],
       ["x-a", "b"],
     ]);
@@ -74,7 +90,10 @@ class PageCookies implements DocumentCookies {
   cookies = new Map<string, { name: string; value: string; path: string }>();
   constructor(private readonly refuses = (_name: string) => false) {}
   get() {
-    return [...this.cookies.values()].filter((c) => pathMatches(c.path, "/_demoer/")).map((c) => `${c.name}=${c.value}`).join("; ");
+    return [...this.cookies.values()]
+      .filter((c) => pathMatches(c.path, "/_demoer/"))
+      .map((c) => `${c.name}=${c.value}`)
+      .join("; ");
   }
   set(cookie: string) {
     const change = parseSetCookie(cookie, "/_demoer/", NOW);
@@ -114,7 +133,13 @@ describe("cookies", () => {
   test("go into document.cookie, where the app's scripts read and change them", () => {
     const page = new PageCookies();
     const cookies = new AppCookies(page, () => NOW);
-    cookies.apply([["set-cookie", "session=abc; Path=/; HttpOnly"], ["content-type", "text/plain"]], "/login");
+    cookies.apply(
+      [
+        ["set-cookie", "session=abc; Path=/; HttpOnly"],
+        ["content-type", "text/plain"],
+      ],
+      "/login",
+    );
     expect(page.get()).toBe("session=abc");
     page.set("theme=dark; Path=/");
     expect(cookies.header("/")).toBe("session=abc; theme=dark");
@@ -126,7 +151,14 @@ describe("cookies", () => {
     let now = NOW;
     const page = new PageCookies((name) => name.startsWith("__Host-"));
     const cookies = new AppCookies(page, () => now);
-    cookies.apply([["set-cookie", "csrf=1"], ["set-cookie", "__Host-id=2; Path=/; Secure"], ["set-cookie", "short=3; Max-Age=10"]], "/admin/login");
+    cookies.apply(
+      [
+        ["set-cookie", "csrf=1"],
+        ["set-cookie", "__Host-id=2; Path=/; Secure"],
+        ["set-cookie", "short=3; Max-Age=10"],
+      ],
+      "/admin/login",
+    );
     expect([...page.cookies.values()].map((c) => `${c.name} ${c.path}`)).toEqual(["csrf /admin", "short /admin"]);
     expect(cookies.header("/admin/users")).toBe("csrf=1; short=3; __Host-id=2");
     expect(cookies.header("/")).toBe("__Host-id=2");

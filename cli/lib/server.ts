@@ -1,6 +1,6 @@
-import type { BunRequest } from "bun";
 import fs from "node:fs";
 import path from "node:path";
+import type { BunRequest } from "bun";
 import { errorMessage } from "../../src/lib/error-message";
 import { readContent, renderIndex } from "./content";
 import { demoPaths, shown } from "./demos";
@@ -90,10 +90,7 @@ export function demoRoutes(demo: string) {
   };
 
   fs.mkdirSync(path.dirname(paths.disk), { recursive: true });
-  const watchers = [
-    fs.watch(paths.dir, { recursive: true }, (_, file) => file && queue(file)),
-    fs.watch(path.dirname(paths.disk), (_, file) => file === "disk.img" && queue(".demoer")),
-  ];
+  const watchers = [fs.watch(paths.dir, { recursive: true }, (_, file) => file && queue(file)), fs.watch(path.dirname(paths.disk), (_, file) => file === "disk.img" && queue(".demoer"))];
 
   return {
     /** The app's page with the demo's content and the live-update script in it, or a page listing what stops the demo from being read. */
@@ -118,8 +115,7 @@ export function demoRoutes(demo: string) {
         });
         return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
       },
-      "/_demoer/content/:name": (req: BunRequest<"/_demoer/content/:name">) =>
-        isPageAsset(req.params.name) ? fileResponse(req, path.join(paths.pages, req.params.name)) : notFound(),
+      "/_demoer/content/:name": (req: BunRequest<"/_demoer/content/:name">) => (isPageAsset(req.params.name) ? fileResponse(req, path.join(paths.pages, req.params.name)) : notFound()),
       "/_demoer/images/debian.erofs": async (req: Request) => fileResponse(req, await debianImage()),
       "/_demoer/images/:demo/disk.img"(req: BunRequest<"/_demoer/images/:demo/disk.img">) {
         if (req.params.demo !== demo) return notFound();

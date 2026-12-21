@@ -6,8 +6,8 @@ import { demoPaths, readConfig, shown } from "./demos";
 import { debianImage } from "./distro";
 import { CliError } from "./errors";
 import { loadKernel } from "./kernel";
-import { saveSources, snapshotSources } from "./sources";
 import { finish, outputLog, type Step, step } from "./progress";
+import { saveSources, snapshotSources } from "./sources";
 import { mib, seconds } from "./text";
 
 /** Boots Debian with an empty data disk, runs the demo's image/setup.sh in it as root, and keeps the data disk as the demo's disk.img, replacing the old one only if setup.sh succeeds. */

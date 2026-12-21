@@ -1,6 +1,6 @@
-import { Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
 import { demoPaths, projectRoot, requireDemos, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
 import { count, seconds } from "../lib/text";
@@ -17,7 +17,8 @@ function port(value: string) {
 function urlTemplate(value: string) {
   const url = URL.parse(value);
   // In the host, since a demo only works at the root of its own origin.
-  if (!url?.hostname.includes("{name}") || !/^https?:$/.test(url.protocol)) throw new InvalidArgumentError("Give an http or https URL with {name} in its host, such as https://{name}.demos.example.org/.");
+  if (!url?.hostname.includes("{name}") || !/^https?:$/.test(url.protocol))
+    throw new InvalidArgumentError("Give an http or https URL with {name} in its host, such as https://{name}.demos.example.org/.");
   return value;
 }
 
@@ -45,12 +46,19 @@ export const build = new Command("build")
   .description("Check a demo, then write its site into dist/<demo>/; with --all, build every demo and an index page listing them")
   .argument("[demo]", DEMO)
   .option("--all", "build every demo, then write dist/index.html, a page linking to each one")
-  .addOption(new Option("--url <template>", "where the index page links, with {name} for the demo's name; by default <name>.<the page's host>; implies --all").argParser(urlTemplate).implies({ all: true }))
+  .addOption(
+    new Option("--url <template>", "where the index page links, with {name} for the demo's name; by default <name>.<the page's host>; implies --all").argParser(urlTemplate).implies({ all: true }),
+  )
   .option("--no-check", "build even when demoer check finds errors")
   .action(async (name, { all, url, check }) => {
     if (all && name !== undefined) throw new CliError(`--all and --url build every demo: leave out ${name}.`);
     const demos = all ? requireDemos() : [resolveDemo(name)];
-    const [{ requireNoErrors }, { buildSite }, { renderIndexPage }, { finish }] = await Promise.all([import("../lib/check"), import("../lib/build"), import("../lib/index-page"), import("../lib/progress")]);
+    const [{ requireNoErrors }, { buildSite }, { renderIndexPage }, { finish }] = await Promise.all([
+      import("../lib/check"),
+      import("../lib/build"),
+      import("../lib/index-page"),
+      import("../lib/progress"),
+    ]);
     if (check) requireNoErrors(demos, { index: all });
     const started = performance.now();
     for (const demo of demos) await buildSite(demo);

@@ -1,5 +1,5 @@
-import { Command } from "@commander-js/extra-typings";
 import path from "node:path";
+import { Command } from "@commander-js/extra-typings";
 import { addDemo } from "../lib/add";
 import { TEMPLATES } from "../lib/embedded";
 

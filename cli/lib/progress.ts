@@ -8,7 +8,11 @@ const live = process.stdout.isTTY === true && process.env.CI !== "true";
 const onCancel = () => process.exit(130);
 
 /** Text without what changes how many rows it takes on screen other than its new lines: escape codes, tabs and control characters. */
-const plain = (text: string) => Bun.stripANSI(text).replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
+const plain = (text: string) =>
+  Bun.stripANSI(text)
+    .replace(/\r\n?/g, "\n")
+    .replace(/\t/g, "  ")
+    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
 
 /** Text cut to one row of the terminal, less room columns for what is drawn beside it. */
 function fit(text: string, room = 12) {

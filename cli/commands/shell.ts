@@ -1,5 +1,5 @@
-import { Command } from "@commander-js/extra-typings";
 import { existsSync } from "node:fs";
+import { Command } from "@commander-js/extra-typings";
 import { demoPaths, resolveDemo } from "../lib/demos";
 import { CliError } from "../lib/errors";
 

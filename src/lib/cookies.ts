@@ -74,9 +74,7 @@ export class AppCookies {
 
   /** The Cookie header for a request to path, longest cookie paths first (RFC 6265, section 5.4). */
   header(path: string) {
-    const held = [...this.#held.values()]
-      .filter((c) => (c.expires === undefined || c.expires > this.now()) && pathMatches(c.path, path))
-      .sort((a, b) => b.path.length - a.path.length);
+    const held = [...this.#held.values()].filter((c) => (c.expires === undefined || c.expires > this.now()) && pathMatches(c.path, path)).sort((a, b) => b.path.length - a.path.length);
     const heldAtRoot = new Set(held.filter((c) => c.path === "/").map((c) => c.name));
     const visible = pairs(this.jar.get()).filter((pair) => !heldAtRoot.has(nameOf(pair)));
     return [...held.map((c) => `${c.name}=${c.value}`), ...visible].join("; ");

@@ -16,10 +16,7 @@ export interface GuestRequest {
   body?: ArrayBuffer;
 }
 
-export type ResponseEvent =
-  | { type: "head"; status: number; statusText: string; headers: Header[] }
-  | { type: "data"; chunk: Uint8Array }
-  | { type: "end" };
+export type ResponseEvent = { type: "head"; status: number; statusText: string; headers: Header[] } | { type: "data"; chunk: Uint8Array } | { type: "end" };
 
 /** An HTTP/1.1 request to a server in the guest, which closes the connection once it has answered. */
 export function encodeRequest(port: number, { method, path, headers = [], body }: GuestRequest) {

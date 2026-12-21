@@ -1,16 +1,13 @@
-import { Command } from "@commander-js/extra-typings";
 import fs from "node:fs";
 import path from "node:path";
 import { styleText } from "node:util";
+import { Command } from "@commander-js/extra-typings";
 import { demoPaths, listDemos, parseConfig, projectRoot } from "../lib/demos";
 import { readPageFiles } from "../lib/pages";
 import { imageState } from "../lib/sources";
 import { count, mib } from "../lib/text";
 
-type Image =
-  | { state: "built"; builtAt: string; usedMiB: number }
-  | { state: "stale"; file: string; change: "changed" | "added" | "removed" }
-  | { state: "missing" };
+type Image = { state: "built"; builtAt: string; usedMiB: number } | { state: "stale"; file: string; change: "changed" | "added" | "removed" } | { state: "missing" };
 
 interface DemoSummary {
   name: string;

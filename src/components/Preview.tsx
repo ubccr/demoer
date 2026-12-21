@@ -29,8 +29,7 @@ export function Preview({ app }: { app: AppConfig }) {
     return (
       <Notice title={`${app.title} can't be shown here`}>
         <p>
-          The page reaches {app.title} through a service worker, and browsers only allow those on <code>localhost</code> or over HTTPS. Open the demo from one
-          of those.
+          The page reaches {app.title} through a service worker, and browsers only allow those on <code>localhost</code> or over HTTPS. Open the demo from one of those.
         </p>
       </Notice>
     );
@@ -53,13 +52,7 @@ export function Preview({ app }: { app: AppConfig }) {
           <span className="ps-2.5 text-muted-foreground select-none" title={`Port ${app.port} inside the machine`}>
             :{app.port}
           </span>
-          <input
-            aria-label="Path"
-            spellCheck={false}
-            className="h-full min-w-0 flex-1 bg-transparent pe-2.5 outline-none"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
+          <input aria-label="Path" spellCheck={false} className="h-full min-w-0 flex-1 bg-transparent pe-2.5 outline-none" value={draft} onChange={(e) => setDraft(e.target.value)} />
         </label>
         <Button type="button" variant="ghost" size="sm" onClick={() => window.open(currentPath(), "_blank")}>
           <ExternalLinkIcon />
@@ -76,14 +69,7 @@ const RECONNECT_HINT = "Re-registers the service worker that carries the app's r
 
 function ReconnectButton({ iconOnly = false }: { iconOnly?: boolean }) {
   return (
-    <Button
-      type="button"
-      variant={iconOnly ? "ghost" : "outline"}
-      size={iconOnly ? "icon-sm" : "sm"}
-      aria-label="Reconnect"
-      title={RECONNECT_HINT}
-      onClick={resetServiceWorker}
-    >
+    <Button type="button" variant={iconOnly ? "ghost" : "outline"} size={iconOnly ? "icon-sm" : "sm"} aria-label="Reconnect" title={RECONNECT_HINT} onClick={resetServiceWorker}>
       <PlugZapIcon />
       {!iconOnly && "Reconnect"}
     </Button>

@@ -28,8 +28,8 @@ import { Button } from "~/components/ui/button";
 import { config } from "~/lib/config";
 import { useMachine } from "~/lib/machine";
 import { assetUrl } from "~/lib/pages";
-import { cn } from "~/lib/utils";
 import { runCommand, runTarget } from "~/lib/terminals";
+import { cn } from "~/lib/utils";
 
 const LANGUAGES = { bash, css, diff, dockerfile, go, ini, javascript, json, nginx, plaintext, python, shell, sql, typescript, xml, yaml };
 const RUNNABLE = new Set(["language-bash", "language-sh", "language-shell", "language-zsh"]);
@@ -131,9 +131,7 @@ export const MarkdownView = memo(function MarkdownView({ children }: { children:
           // remark-github-blockquote-alert upper-cases the alert type ("TIP"), where GitHub shows "Tip".
           p: ({ node: _node, className, children, ...props }) => (
             <p className={className} {...props}>
-              {className === "markdown-alert-title"
-                ? Children.map(children, (c) => (typeof c === "string" ? c.charAt(0) + c.slice(1).toLowerCase() : c))
-                : children}
+              {className === "markdown-alert-title" ? Children.map(children, (c) => (typeof c === "string" ? c.charAt(0) + c.slice(1).toLowerCase() : c)) : children}
             </p>
           ),
           img: ({ src, node: _node, ...props }) => <img src={typeof src === "string" ? assetUrl(src) : src} {...props} />,

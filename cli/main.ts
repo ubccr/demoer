@@ -1,11 +1,11 @@
 import { Command } from "@commander-js/extra-typings";
+import { errorMessage } from "../src/lib/error-message";
 import { add } from "./commands/add";
 import { check } from "./commands/check";
 import { image } from "./commands/image";
 import { list } from "./commands/list";
 import { shell } from "./commands/shell";
 import { build, preview, serve } from "./commands/site";
-import { errorMessage } from "../src/lib/error-message";
 import { CliError } from "./lib/errors";
 
 const program = new Command("demoer")

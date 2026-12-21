@@ -1,4 +1,4 @@
-import { expect, type Locator, test, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 async function boot(page: Page) {
   await page.goto("/_demoer/");

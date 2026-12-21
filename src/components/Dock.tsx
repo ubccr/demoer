@@ -1,13 +1,5 @@
 import { BookOpenTextIcon, ChevronDownIcon, ChevronUpIcon, GlobeIcon, Maximize2Icon, Minimize2Icon, ScrollTextIcon, SquareTerminalIcon } from "lucide-react";
-import {
-  type TabNode,
-  type TabRenderProps,
-  TabsetCollapseButton,
-  TabsetMaximizeButton,
-  type TabsetNode,
-  Workspace,
-  type WorkspaceClassNames,
-} from "react-resizable-panels";
+import { type TabNode, type TabRenderProps, TabsetCollapseButton, TabsetMaximizeButton, type TabsetNode, Workspace, type WorkspaceClassNames } from "react-resizable-panels";
 import { Guide } from "~/components/Guide";
 import { MachineFailed, Unsupported } from "~/components/Notice";
 import { Preview } from "~/components/Preview";
@@ -40,7 +32,10 @@ const CLASS_NAMES: WorkspaceClassNames<View> = {
 };
 
 // The collapse button carries aria-expanded, which the ghost variant shows as a pressed menu trigger.
-const toolButton = cn(buttonVariants({ variant: "ghost", size: "icon-xs" }), "text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground");
+const toolButton = cn(
+  buttonVariants({ variant: "ghost", size: "icon-xs" }),
+  "text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground",
+);
 
 function TabIcon({ view }: { view: View }) {
   if (view.kind === "guide") return <BookOpenTextIcon />;

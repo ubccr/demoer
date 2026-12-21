@@ -13,10 +13,7 @@ export interface GuestHttpRequest {
 }
 
 export type GuestHttpEvent =
-  | { type: "head"; status: number; statusText: string; headers: Header[] }
-  | { type: "data"; chunk: Uint8Array<ArrayBuffer> }
-  | { type: "end" }
-  | { type: "error"; message: string };
+  { type: "head"; status: number; statusText: string; headers: Header[] } | { type: "data"; chunk: Uint8Array<ArrayBuffer> } | { type: "end" } | { type: "error"; message: string };
 
 /** Sent back on a GuestHttpRequest's port when the browser no longer wants the response, such as a closed EventSource. */
 export interface GuestHttpCancel {

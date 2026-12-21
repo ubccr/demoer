@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import unkernel from "unkernel/package.json" with { type: "json" };
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import unkernel from "unkernel/package.json" with { type: "json" };
 import { sha256 } from "./lib/files";
 
 const MAIN = path.join(import.meta.dirname, "main.ts");
@@ -60,10 +60,7 @@ describe("check", () => {
 
   test("reports demo.json problems with their line", () => {
     makeDemo();
-    write(
-      "demos/alpha/demo.json",
-      JSON.stringify({ ...CONFIG, terminals: [{ title: "Shell", readonly: true }], app: { title: "", port: 70000, path: "/" } }, null, 2),
-    );
+    write("demos/alpha/demo.json", JSON.stringify({ ...CONFIG, terminals: [{ title: "Shell", readonly: true }], app: { title: "", port: 70000, path: "/" } }, null, 2));
     const { status, out } = demoer("check", "alpha");
     expect(out).toMatch(/demos\/alpha\/demo\.json:7: error: terminals\.0\.readonly: .*\(did you mean "readOnly"\?\)/);
     expect(out).toMatch(/demo\.json:11: error: app\.title: /);
@@ -75,7 +72,10 @@ describe("check", () => {
     makeDemo();
     write("demos/alpha/pages/4.md", "# Four\n\n[Nowhere](#9) [an anchor](#setup) [a file](notes.txt) ![Missing](missing.png) ![Nested](img/x.png)\n");
     write("demos/alpha/pages/intro.md", "# Intro\n");
-    write("demos/alpha/pages/3.md", "```sh\n# install it\n```\n\nThree\n=====\n\n`[not a link](#99)`\n\n    [indented code](#99)\n\n```\n[also not a link](#99)\n```\n\nSee [the end][end].\n\n[end]: #98\n");
+    write(
+      "demos/alpha/pages/3.md",
+      "```sh\n# install it\n```\n\nThree\n=====\n\n`[not a link](#99)`\n\n    [indented code](#99)\n\n```\n[also not a link](#99)\n```\n\nSee [the end][end].\n\n[end]: #98\n",
+    );
     const { status, out } = demoer("check");
     expect(out).toContain("demos/alpha/pages/intro.md: error: pages are named by their number");
     expect(out).toContain("demos/alpha/pages/4.md:3: error: #9 links to a page that does not exist; the guide has 4");
@@ -84,7 +84,7 @@ describe("check", () => {
     expect(out).toContain("pages/4.md:3: error: missing.png: no such file in pages/");
     expect(out).toContain("pages/4.md:3: error: img/x.png: the build only includes images directly in pages/");
     expect(out).toContain("pages/3.md:16: error: #98 links to a page that does not exist");
-    expect(out).not.toContain("pages/3.md: warning: no \"# \" heading");
+    expect(out).not.toContain('pages/3.md: warning: no "# " heading');
     expect(out).not.toContain("#99");
     expect(status).toBe(1);
   });
@@ -240,7 +240,14 @@ describe("build", () => {
 
     const index = read("dist/alpha/_demoer/index.html");
     const json = index.match(/<script type="application\/json" id="demoer-content">(.*?)<\/script>/)?.[1] ?? "";
-    expect(JSON.parse(json)).toEqual({ name: "alpha", config: CONFIG, pages: [{ title: "One", markdown: read("demos/alpha/pages/1.md") }, { title: "Two", markdown: read("demos/alpha/pages/2.md") }] });
+    expect(JSON.parse(json)).toEqual({
+      name: "alpha",
+      config: CONFIG,
+      pages: [
+        { title: "One", markdown: read("demos/alpha/pages/1.md") },
+        { title: "Two", markdown: read("demos/alpha/pages/2.md") },
+      ],
+    });
     expect(index).toContain("<title>Alpha</title>");
     expect(new TextDecoder().decode(Bun.gunzipSync(fs.readFileSync(path.join(root, "dist/alpha/_demoer/index.html.gz"))))).toBe(index);
     expect(read("dist/alpha/_demoer/content/diagram.png")).toBe("png");
@@ -257,7 +264,8 @@ describe("build", () => {
 });
 
 describe("build --all", () => {
-  const items = (html: string) => [...html.matchAll(/<a (data-demo|href)="([^"]+)"><span class="title">([^<]*)<\/span>(?:<span class="description">([^<]*)<\/span>)?/g)].map((m) => m.slice(1) as (string | undefined)[]);
+  const items = (html: string) =>
+    [...html.matchAll(/<a (data-demo|href)="([^"]+)"><span class="title">([^<]*)<\/span>(?:<span class="description">([^<]*)<\/span>)?/g)].map((m) => m.slice(1) as (string | undefined)[]);
 
   test("builds every demo and an index page with demos/index.md's heading and introduction", () => {
     makeDemo();

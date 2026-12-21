@@ -20,8 +20,7 @@ export function About() {
             <a href="https://github.com/pithings/unkernel" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-4">
               unkernel
             </a>{" "}
-            and boots in this tab with Debian, whose arm64 programs run on a CPU emulated inside the kernel. The page fetches the disk image in pieces as the
-            machine reads it.
+            and boots in this tab with Debian, whose arm64 programs run on a CPU emulated inside the kernel. The page fetches the disk image in pieces as the machine reads it.
           </p>
           <ul className="list-disc space-y-1.5 ps-5 marker:text-muted-foreground">
             <li>Your changes are kept in this browser, so a reload picks up where you left off. Reset discards them.</li>
@@ -29,9 +28,7 @@ export function About() {
             <li>The machine can't reach the internet.</li>
             <li>Drag tabs to rearrange the panels. The Layout menu puts them back.</li>
           </ul>
-          <p className="text-muted-foreground">
-            Demoer builds tutorials like this one from a disk image, Markdown pages and a config file, and publishes them as static files.
-          </p>
+          <p className="text-muted-foreground">Demoer builds tutorials like this one from a disk image, Markdown pages and a config file, and publishes them as static files.</p>
         </div>
       </DialogContent>
     </Dialog>

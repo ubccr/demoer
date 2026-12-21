@@ -1,6 +1,6 @@
-import { findNodeAtLocation, type Node, parseTree } from "jsonc-parser";
 import fs from "node:fs";
 import path from "node:path";
+import { findNodeAtLocation, type Node, parseTree } from "jsonc-parser";
 import { isExternal } from "../../src/lib/pages";
 import { demoPaths, indexMarkdown, parseConfig, shown } from "./demos";
 import { CliError } from "./errors";

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  // demos/ and templates/ are content, which demoer copies as it is and whose image/ files it compares by hash, and schema/ is written by bun run schema.
+  "files": { "includes": ["**", "!demos", "!templates", "!schema"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 200 },
+  "linter": { "enabled": false },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "markdown": { "formatter": { "enabled": false } }
+}

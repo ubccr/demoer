@@ -1,6 +1,6 @@
-import { applyEdits, modify } from "jsonc-parser";
 import fs from "node:fs";
 import path from "node:path";
+import { applyEdits, modify } from "jsonc-parser";
 import { demoPaths, findProject, listDemos } from "./demos";
 import { bundleFiles, TEMPLATES } from "./embedded";
 import { CliError } from "./errors";

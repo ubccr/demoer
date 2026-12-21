@@ -16,6 +16,7 @@
     "release": "bun scripts/release.ts",
     "schema": "bun scripts/schema.ts",
     "typecheck": "tsc -p . && tsc -p src/sw",
+    "format": "biome check --write",
     "test": "bun run build:app && bun test && bun --bun playwright test"
   },
   "dependencies": {
@@ -52,6 +53,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",

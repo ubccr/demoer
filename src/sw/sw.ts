@@ -69,7 +69,11 @@ async function relay(req: Request): Promise<Response> {
   const host = await hostClient();
   if (!host) {
     if (req.mode !== "navigate") return new Response("The machine is not running.", { status: 502 });
-    return page(502, "The machine is not running", '<p>The app runs in a Linux machine inside the demo tab, and no demo tab is open.</p><p><a href="/_demoer/">Open the demo</a>, then reload this page.</p>');
+    return page(
+      502,
+      "The machine is not running",
+      '<p>The app runs in a Linux machine inside the demo tab, and no demo tab is open.</p><p><a href="/_demoer/">Open the demo</a>, then reload this page.</p>',
+    );
   }
 
   const url = new URL(req.url);
@@ -106,7 +110,12 @@ async function relay(req: Request): Promise<Response> {
   if (head.type === "error" || head.status < 200 || head.status > 599) {
     const message = head.type === "error" ? head.message : `The app answered with status ${head.status}, which a page cannot be given.`;
     if (req.mode !== "navigate") return new Response(message, { status: 502, headers: { "content-type": "text/plain" } });
-    return page(503, "Waiting for the app", `<p>The machine is running, but the app is not answering yet. This page retries every second.</p><p style="color:#71717a;font-size:.875rem">${escape(message)}</p>`, true);
+    return page(
+      503,
+      "Waiting for the app",
+      `<p>The machine is running, but the app is not answering yet. This page retries every second.</p><p style="color:#71717a;font-size:.875rem">${escape(message)}</p>`,
+      true,
+    );
   }
 
   let out: ReadableStream<Uint8Array> | null = bodyStream;

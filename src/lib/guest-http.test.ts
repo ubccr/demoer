@@ -50,7 +50,16 @@ describe("encodeRequest", () => {
 describe("parseHead", () => {
   test("reads the status and lower-cases header names, keeping repeated headers", () => {
     const head = parseHead(bytes("HTTP/1.1 302 Found\r\nLocation: /x\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\nX-Empty:\r\n"));
-    expect(head).toEqual({ status: 302, statusText: "Found", headers: [["location", "/x"], ["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-empty", ""]] });
+    expect(head).toEqual({
+      status: 302,
+      statusText: "Found",
+      headers: [
+        ["location", "/x"],
+        ["set-cookie", "a=1"],
+        ["set-cookie", "b=2"],
+        ["x-empty", ""],
+      ],
+    });
   });
 
   test("accepts a status line without a reason, and HTTP/1.0", () => {
@@ -125,7 +134,13 @@ describe("ResponseParser", () => {
     const response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-A: b\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
     for (const size of [1, 2, 7, 16]) {
       const { head, body, ended } = parse(response, { size, close: false });
-      expect(head).toMatchObject({ status: 200, headers: [["transfer-encoding", "chunked"], ["x-a", "b"]] });
+      expect(head).toMatchObject({
+        status: 200,
+        headers: [
+          ["transfer-encoding", "chunked"],
+          ["x-a", "b"],
+        ],
+      });
       expect([body, ended]).toEqual(["abcde", true]);
     }
   });

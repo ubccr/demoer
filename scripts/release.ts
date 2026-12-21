@@ -1,7 +1,7 @@
 // Builds the web app, then compiles demoer into one binary per platform in .demoer/release/, with the app, the templates and the kernel inside it.
 import fs from "node:fs";
 import path from "node:path";
-import { type Bundle, BUNDLES, bundleFiles, repo } from "../cli/lib/embedded";
+import { BUNDLES, type Bundle, bundleFiles, repo } from "../cli/lib/embedded";
 import { sha256, sourceFiles } from "../cli/lib/files";
 import { finish, outputLog, step } from "../cli/lib/progress";
 import { mib } from "../cli/lib/text";

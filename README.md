@@ -210,6 +210,7 @@ The web app and the CLI live in this repository and need Bun 1.5 or later. Run `
 | `bun run dev` | Serves the app with Vite's hot reload, with a demo from `demos/` served as `demoer serve` would. Set `DEMO=<name>` when there are several demos. |
 | `bun run test` | Builds the app, runs the unit and CLI tests, then runs the end-to-end tests in Chromium and WebKit against a built nginx demo, and in Chromium against `serve`. They need the nginx disk (`bun run image nginx`) and, once, `bunx playwright install chromium webkit`. |
 | `bun run typecheck` | Checks the TypeScript, including the service worker's. |
+| `bun run format` | Formats the code and sorts its imports with [Biome](https://biomejs.dev/). The tests in CI fail on a file that is not formatted. |
 | `bun run schema` | Regenerates `schema/demo.schema.json` from `src/lib/demo-schema.ts`; a test fails when it is out of date. |
 | `bun run release [target]` | Compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 160 MB. Pass a target such as `linux-arm64` to build just one. |
 
