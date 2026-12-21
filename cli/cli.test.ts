@@ -50,6 +50,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+test("--version prints dev when run from source", () => {
+  expect(demoer("--version")).toEqual({ status: 0, out: "dev\n" });
+});
+
 describe("check", () => {
   test("passes a valid demo", () => {
     makeDemo();

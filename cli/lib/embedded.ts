@@ -6,6 +6,7 @@ import { listFiles } from "./files";
 declare global {
   /** Set by the release build's entry point: for each bundle, a map from a file's path in it to where the binary holds the file. */
   var __DEMOER_EMBEDDED__: Record<string, Record<string, string>> | undefined;
+  var __DEMOER_VERSION__: string | undefined;
 }
 
 export const repo = path.resolve(import.meta.dirname, "../..");

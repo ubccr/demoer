@@ -10,6 +10,7 @@ import { CliError } from "./lib/errors";
 
 const program = new Command("demoer")
   .description("Create, check, build and serve Demoer demos: a guide beside a Linux machine that runs in the browser. Each folder in demos/ is one demo.")
+  .version(globalThis.__DEMOER_VERSION__ ?? "dev")
   .option("--verbose", "print where an unexpected error happened")
   .addCommand(add.helpGroup("Write a demo:"))
   .addCommand(check.helpGroup("Write a demo:"))

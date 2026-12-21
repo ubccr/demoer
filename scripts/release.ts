@@ -41,7 +41,8 @@ for (const bundle of Object.keys(BUNDLES) as Bundle[]) {
 }
 // The entry point exists only in memory: it imports every bundled file, so the compiler embeds them, then runs the CLI.
 const entry = path.join(out, "entry.ts");
-const source = `${imports.join("\n")}\nglobalThis.__DEMOER_EMBEDDED__ = {\n${bundles.join("\n")}\n};\nawait import(${JSON.stringify(path.join(repo, "cli/main.ts"))});\n`;
+const version = process.env.DEMOER_VERSION?.replace(/^v/, "") || "dev";
+const source = `${imports.join("\n")}\nglobalThis.__DEMOER_VERSION__ = ${JSON.stringify(version)};\nglobalThis.__DEMOER_EMBEDDED__ = {\n${bundles.join("\n")}\n};\nawait import(${JSON.stringify(path.join(repo, "cli/main.ts"))});\n`;
 
 const sums: string[] = [];
 for (const target of targets) {

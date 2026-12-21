@@ -22,6 +22,8 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run release
+        env:
+          DEMOER_VERSION: ${{ github.ref_name }}
 
       - name: Create a draft release
         env:
