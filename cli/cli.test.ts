@@ -331,7 +331,7 @@ describe("build --all", () => {
       while (!printed.includes("Ctrl-C")) printed += new TextDecoder().decode((await reader.read()).value);
       expect(printed).toMatch(/Serving dist\/index\.html at http:\/\/localhost:\d+\/, and each demo at http:\/\/<name>\.localhost:\d+\/ /);
       const base = new URL(printed.match(/at (http:\/\/\S+?\/),/)![1]);
-      const get = (host: string, pathname: string) => fetch(`http://127.0.0.1:${base.port}${pathname}`, { headers: { Host: `${host}:${base.port}` } });
+      const get = (host: string, pathname: string) => fetch(new URL(pathname, base), { headers: { Host: `${host}:${base.port}` } });
 
       expect(await (await get("localhost", "/")).text()).toBe(read("dist/index.html"));
       for (const file of ["/index.html", "/alpha/_demoer/"]) expect((await get("localhost", file)).status).toBe(404);
