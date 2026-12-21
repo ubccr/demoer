@@ -7,7 +7,7 @@ import { useMachine } from "~/lib/machine";
 import { resetServiceWorker } from "~/lib/proxy";
 
 export function Preview({ app }: { app: AppConfig }) {
-  const { app: state, appWait, phase, status, unsupported } = useMachine();
+  const { app: state, appWait, phase, error, unsupported } = useMachine();
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState(app.path);
   const [draft, setDraft] = useState(app.path);
@@ -24,7 +24,7 @@ export function Preview({ app }: { app: AppConfig }) {
   };
 
   if (unsupported) return <Unsupported problems={unsupported} />;
-  if (phase === "fault") return <MachineFailed status={status} />;
+  if (phase === "fault") return <MachineFailed error={error} />;
   if (state === "unreachable") {
     return (
       <Notice title={`${app.title} can't be shown here`}>

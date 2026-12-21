@@ -1,4 +1,4 @@
-import { ArrowLeftRightIcon, LayoutPanelLeftIcon, PanelBottomIcon, RotateCcwIcon, Undo2Icon } from "lucide-react";
+import { ArrowLeftRightIcon, ChevronRightIcon, LayoutPanelLeftIcon, PanelBottomIcon, RotateCcwIcon, Undo2Icon } from "lucide-react";
 import { About } from "~/components/About";
 import { Dock } from "~/components/Dock";
 import {
@@ -30,17 +30,21 @@ const PHASE_DOT: Record<Phase, string> = {
 };
 
 export function App() {
-  const { phase, status, vm, unsupported } = useMachine();
+  const { phase, vm, unsupported } = useMachine();
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)]">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
       <header className="flex items-center gap-3 border-b px-4 py-2.5">
-        <h1 className="text-base font-semibold tracking-tight">{config.title}</h1>
+        <div className="flex min-w-0 items-center gap-1.5 text-base tracking-tight">
+          <Mark className="size-5 shrink-0" />
+          <span className="text-muted-foreground max-sm:hidden">Demoer</span>
+          <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60 max-sm:hidden" />
+          <h1 className="truncate font-semibold">{config.title}</h1>
+        </div>
         <Badge variant="outline" className="gap-1.5">
           <span className={cn("size-1.5 rounded-full", PHASE_DOT[phase])} />
           {PHASE_TEXT[phase]}
         </Badge>
-        <span className="truncate text-sm text-muted-foreground">{status}</span>
         <div className="ms-auto flex items-center gap-2">
           <About />
           <LayoutMenu />
@@ -66,6 +70,18 @@ export function App() {
       </header>
       <Dock />
     </div>
+  );
+}
+
+/** Demoer's mark: a guide beside a screen with a cursor, as the page itself is laid out. */
+function Mark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" className={className}>
+      <rect x="1.75" y="2.75" width="16.5" height="14.5" rx="3" />
+      <path d="M9 2.75h6.25a3 3 0 0 1 3 3v8.5a3 3 0 0 1-3 3H9z" fill="currentColor" />
+      <path d="M4.5 7h2M4.5 10h2" />
+      <path d="M11.75 13.25h3" className="stroke-background" />
+    </svg>
   );
 }
 

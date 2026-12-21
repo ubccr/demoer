@@ -25,10 +25,10 @@ export function Unsupported({ problems, className }: { problems: string[]; class
   );
 }
 
-export function MachineFailed({ status, className }: { status: string; className?: string }) {
+export function MachineFailed({ error, className }: { error?: string; className?: string }) {
   return (
     <Notice title="The machine failed to start" className={className}>
-      <p>{status}</p>
+      <p>{error}</p>
       <p>Reload the page to try again. If it keeps failing, Reset discards your changes and boots from the image as built.</p>
     </Notice>
   );

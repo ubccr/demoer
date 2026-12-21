@@ -14,12 +14,12 @@ type AppState = "waiting" | "ready" | "unreachable";
 
 interface Machine {
   phase: Phase;
-  status: string;
   vm?: Kernel;
   app: AppState;
   /** While app is "waiting": how long, in milliseconds, and why the last try failed. */
   appWait?: { waited: number; error: string };
   unsupported?: string[];
+  error?: string;
 }
 
 // The IndexedDB store that keeps the visitor's writes on top of disk.img.
@@ -27,33 +27,30 @@ interface Machine {
 const DISK_STORE = `demoer-disk-${demoName}`;
 const image = (name: string) => new URL(`/_demoer/images/${name}`, location.href).href;
 
-const machine = createStore<Machine>({ phase: "off", status: "", app: "waiting" });
+const machine = createStore<Machine>({ phase: "off", app: "waiting" });
 const update = (next: Partial<Machine>) => machine.set({ ...machine.get(), ...next });
 
 export const useMachine = machine.use;
 
 export async function start() {
-  const started = performance.now();
-  const seconds = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
   try {
     const { checkSupport, createKernel } = await unkernel();
     const support = await checkSupport();
     if (!support.ok) {
-      update({ phase: "fault", status: "This browser can't run the machine.", unsupported: support.problems });
+      update({ phase: "fault", unsupported: support.problems });
       return;
     }
     // A stale worker can break even the kernel's image downloads, so it is replaced before booting, once per session so a failure cannot loop.
     if (await hasStaleWorker()) {
       if (!sessionStorage.getItem("demoer-sw-replaced")) {
         sessionStorage.setItem("demoer-sw-replaced", "1");
-        update({ status: "Replacing an outdated service worker…" });
         await resetServiceWorker();
         return;
       }
     } else {
       sessionStorage.removeItem("demoer-sw-replaced");
     }
-    update({ phase: "busy", status: "Booting the kernel…" });
+    update({ phase: "busy" });
     let booted!: (vm: Kernel) => void;
     const vmReady = new Promise<Kernel>((resolve) => (booted = resolve));
     const proxied = config.app ? connectServiceWorker(vmReady, config.app.port) : Promise.resolve(false);
@@ -66,22 +63,17 @@ export async function start() {
     });
     await vm.exec("true");
     booted(vm);
-    const kernelUp = seconds();
+    update({ phase: "on", vm });
 
-    if (!config.app) {
-      update({ phase: "on", status: `Ready in ${seconds()} (kernel ${kernelUp})`, vm });
-      return;
-    }
-    update({ phase: "on", status: `Kernel up in ${kernelUp}, connecting the ${config.app.title} tab…`, vm });
+    if (!config.app) return;
     if (!(await proxied)) {
-      update({ status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "unreachable" });
+      update({ app: "unreachable" });
       return;
     }
-    update({ status: `Kernel up in ${kernelUp}, waiting for ${config.app.title}…` });
     await waitForApp(vm, config.app.port, config.app.path, (waited, error) => update({ appWait: { waited, error } }));
-    update({ status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready", appWait: undefined });
+    update({ app: "ready", appWait: undefined });
   } catch (err) {
-    update({ phase: "fault", status: `The machine failed to start: ${errorMessage(err)}` });
+    update({ phase: "fault", error: errorMessage(err) });
   }
 }
 
