@@ -20,6 +20,7 @@ main() {
   esac
   # A shell running under Rosetta reports x86_64 on an Apple Silicon Mac.
   if [ "$os" = darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then arch=arm64; fi
+  if [ "$os-$arch" = darwin-x64 ]; then fail "there is no binary for Intel Macs, only for Apple Silicon."; fi
   if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then fail "the Linux binary needs glibc, and this system uses musl."; fi
 
   name=demoer-$os-$arch

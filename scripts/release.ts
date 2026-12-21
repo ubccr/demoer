@@ -6,7 +6,7 @@ import { sha256, sourceFiles } from "../cli/lib/files";
 import { finish, outputLog, step } from "../cli/lib/progress";
 import { mib } from "../cli/lib/text";
 
-const TARGETS = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"] as const;
+const TARGETS = ["linux-x64", "linux-arm64", "darwin-arm64"] as const;
 const args = process.argv.slice(2);
 const targets = args.length ? TARGETS.filter((target) => args.includes(target)) : TARGETS;
 const unknown = args.find((arg) => !TARGETS.some((target) => target === arg));

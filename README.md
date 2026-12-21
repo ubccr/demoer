@@ -30,7 +30,7 @@
 
 ## Install
 
-On Linux (glibc) or macOS, x64 or arm64:
+On Linux (glibc, x64 or arm64) or a Mac with Apple Silicon:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ubccr/demoer/main/install.sh | sh
@@ -215,7 +215,7 @@ The web app and the CLI live in this repository and need Bun 1.5 or later. Run `
 | `bun run typecheck` | Checks the TypeScript, including the service worker's. |
 | `bun run format` | Formats the code and sorts its imports with [Biome](https://biomejs.dev/). The tests in CI fail on a file that is not formatted. |
 | `bun run schema` | Regenerates `schema/demo.schema.json` from `src/lib/demo-schema.ts`; a test fails when it is out of date. |
-| `bun run release [target]` | Compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 160 MB. Pass a target such as `linux-arm64` to build just one. |
+| `bun run release [target]` | Compiles `demoer` for Linux (x64 and arm64) and macOS (arm64) into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 160 MB. Pass a target such as `linux-arm64` to build just one. |
 
 The `nginx` template is `demos/nginx`, and `blank` is `templates/blank`.
 
