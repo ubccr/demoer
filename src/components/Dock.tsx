@@ -82,8 +82,8 @@ function renderEmptyTabset() {
 
 function TerminalTab({ index }: { index: number }) {
   const { vm, phase, status, unsupported } = useMachine();
-  if (unsupported) return <Unsupported problems={unsupported} className="dark bg-terminal text-foreground" />;
-  if (phase === "fault" && !vm) return <MachineFailed status={status} className="dark bg-terminal text-foreground" />;
+  if (unsupported) return <Unsupported problems={unsupported} className="bg-terminal" />;
+  if (phase === "fault" && !vm) return <MachineFailed status={status} className="bg-terminal" />;
   const { command, readOnly } = config.terminals[index];
   return vm ? <TerminalView vm={vm} index={index} command={command} readOnly={readOnly} /> : <div className="h-full bg-terminal" />;
 }

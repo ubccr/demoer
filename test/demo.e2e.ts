@@ -125,6 +125,21 @@ test("runs a guide's code block in the shell, highlighted", async ({ page }) => 
   await expect(shell(page)).toContainText("<title>Welcome to nginx</title>");
 });
 
+test("the terminal and code blocks follow the system's color scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await boot(page);
+  const panel = shellPanel(page).locator(".term-panel");
+  const code = page.locator(".prose pre").first();
+  await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(shell(page)).toHaveCSS("color", "rgb(39, 39, 42)");
+  await expect(code).toHaveCSS("background-color", "rgb(255, 255, 255)");
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(panel).toHaveCSS("background-color", "rgb(9, 9, 11)");
+  await expect(shell(page)).toHaveCSS("color", "rgb(228, 228, 231)");
+  await expect(code).toHaveCSS("background-color", "rgb(9, 9, 11)");
+});
+
 test("offers a new shell when the shell exits", async ({ page }) => {
   await boot(page);
   await run(page, "exit");

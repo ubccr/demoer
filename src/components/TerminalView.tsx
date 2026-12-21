@@ -1,5 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import { type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 import type { TerminalConfig } from "~/lib/config";
 import type { Kernel } from "~/lib/machine";
@@ -13,6 +13,33 @@ function ended(end: PtyEnd, program: string) {
   if (end.type === "signal") return `${program} was killed by signal ${end.signal}`;
   return `${program} ended`;
 }
+
+const DARK: ITheme = { background: "#09090b", foreground: "#e4e4e7", cursor: "#e4e4e7", selectionBackground: "#3f3f46", scrollbarSliderBackground: "#27272a99" };
+
+// xterm's own colors are made for a dark background, so the light theme names all sixteen. Its two whites are grays, as in other light terminals, so that text a program prints in white can be read.
+const LIGHT: ITheme = {
+  background: "#ffffff",
+  foreground: "#27272a",
+  cursor: "#27272a",
+  selectionBackground: "#d4d4d8",
+  scrollbarSliderBackground: "#d4d4d899",
+  black: "#18181b",
+  red: "#b91c1c",
+  green: "#166534",
+  yellow: "#a16207",
+  blue: "#1d4ed8",
+  magenta: "#86198f",
+  cyan: "#155e75",
+  white: "#52525b",
+  brightBlack: "#71717a",
+  brightRed: "#dc2626",
+  brightGreen: "#15803d",
+  brightYellow: "#b45309",
+  brightBlue: "#2563eb",
+  brightMagenta: "#a21caf",
+  brightCyan: "#0e7490",
+  brightWhite: "#a1a1aa",
+};
 
 // One array for every render, since the terminal starts its program again when command changes.
 const LOGIN_SHELL: string[] = [];
@@ -29,14 +56,21 @@ export function TerminalView({ vm, index, command = LOGIN_SHELL, readOnly = fals
     let exited = false;
     let pending: string | undefined;
     let typed = "";
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    // On the light theme xterm changes a color that is hard to read against what is behind it, such as the white on red that ls gives a setuid program.
+    const look = () => (dark.matches ? { theme: DARK, minimumContrastRatio: 1 } : { theme: LIGHT, minimumContrastRatio: 4.5 });
+    const restyle = () => {
+      term.options = look();
+    };
     const term = new Terminal({
       fontFamily: '"Geist Mono Variable", ui-monospace, monospace',
       fontSize: 13,
       lineHeight: 1.2,
       cursorBlink: !readOnly,
       disableStdin: readOnly,
-      theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#e4e4e7", selectionBackground: "#3f3f46", scrollbarSliderBackground: "#27272a99" },
+      ...look(),
     });
+    dark.addEventListener("change", restyle);
     const fit = new FitAddon();
     term.loadAddon(fit);
     // A hidden tab has no size, and fitting it then would shrink the terminal to its minimum.
@@ -102,6 +136,7 @@ export function TerminalView({ vm, index, command = LOGIN_SHELL, readOnly = fals
     return () => {
       disposed = true;
       unregister();
+      dark.removeEventListener("change", restyle);
       observer.disconnect();
       proc?.kill();
       term.dispose();
