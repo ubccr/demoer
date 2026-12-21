@@ -166,19 +166,31 @@ export function serveDemo(demo: string, listen: Listen) {
   });
 }
 
-/** Serves a built site as the nginx config does, for a last look before deploying it. */
+/** Answers from a built site as the nginx config does. */
+function siteResponse(dir: string, req: Request) {
+  const { pathname } = new URL(req.url);
+  const decoded = decodePath(pathname);
+  if (decoded === undefined) return notFound();
+  // A URL path starts with /, so normalizing it resolves every .. inside dir.
+  let file = path.join(dir, path.normalize(decoded));
+  if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) file = path.join(file, "index.html");
+  if (!fs.existsSync(file) && !pathname.startsWith("/_demoer/")) file = path.join(dir, "index.html");
+  return fileResponse(req, file);
+}
+
 export function serveDir(dir: string, listen: Listen) {
+  return Bun.serve({ ...listen, fetch: (req) => siteResponse(dir, req) });
+}
+
+/** Serves dist/ as the nginx config does: dist/<name>/ on hosts starting with <name>., and dist/index.html on any other. */
+export function serveDist(dist: string, listen: Listen) {
   return Bun.serve({
     ...listen,
     fetch(req) {
-      const { pathname } = new URL(req.url);
-      const decoded = decodePath(pathname);
-      if (decoded === undefined) return notFound();
-      // A URL path starts with /, so normalizing it resolves every .. inside dir.
-      let file = path.join(dir, path.normalize(decoded));
-      if (fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) file = path.join(file, "index.html");
-      if (!fs.existsSync(file) && !pathname.startsWith("/_demoer/")) file = path.join(dir, "index.html");
-      return fileResponse(req, file);
+      const { hostname, pathname } = new URL(req.url);
+      const site = path.join(dist, hostname.split(".")[0]);
+      if (fs.existsSync(path.join(site, "_demoer"))) return siteResponse(site, req);
+      return pathname === "/" ? fileResponse(req, path.join(dist, "index.html")) : notFound();
     },
   });
 }

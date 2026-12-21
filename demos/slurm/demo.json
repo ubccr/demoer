@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Slurm",
+  "description": "Submit, chain and limit jobs on a four-node Slurm cluster, then drain and lose nodes.",
   "memoryMiB": 1024,
   "terminals": [
     { "title": "Shell" },

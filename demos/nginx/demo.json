@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Nginx",
+  "description": "Serve a page with nginx, edit it, and watch the requests arrive in the access log.",
   "memoryMiB": 1024,
   "terminals": [
     { "title": "Shell" },

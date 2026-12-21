@@ -32,6 +32,8 @@ export function demoPaths(demo: string) {
   };
 }
 
+export const indexMarkdown = () => path.join(projectRoot(), "demos/index.md");
+
 /** A path relative to the project, for messages. */
 export const shown = (file: string) => path.relative(projectRoot(), file) || ".";
 

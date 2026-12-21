@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MACHINE_NEEDS } from "~/lib/support";
 import { cn } from "~/lib/utils";
 
 export function Notice({ title, children, action, className }: { title: string; children?: ReactNode; action?: ReactNode; className?: string }) {
@@ -18,7 +19,7 @@ export function Notice({ title, children, action, className }: { title: string; 
 export function Unsupported({ problems, className }: { problems: string[]; className?: string }) {
   return (
     <Notice title="This browser can't run the demo" className={className}>
-      <p>The demo runs a Linux machine in the page, which needs WebAssembly JSPI: Chrome or Edge 137, Firefox 153, or Safari 27 and later, on a desktop computer.</p>
+      <p>The demo runs a Linux machine in the page, which needs {MACHINE_NEEDS}.</p>
       <p className="text-xs">{problems.join("; ")}</p>
     </Notice>
   );

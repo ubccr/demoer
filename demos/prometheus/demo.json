@@ -1,6 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Prometheus",
+  "description": "Query metrics with PromQL, graph the machine under load, and fire alerts through Alertmanager.",
   "memoryMiB": 1024,
   "terminals": [
     { "title": "Shell" },

@@ -11,6 +11,11 @@
       "minLength": 1,
       "description": "The demo's name, shown in the page header and the browser tab."
     },
+    "description": {
+      "description": "One line about the demo, shown under its title on the index page that demoer build --all writes.",
+      "type": "string",
+      "minLength": 1
+    },
     "memoryMiB": {
       "type": "integer",
       "exclusiveMinimum": 0,

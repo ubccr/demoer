@@ -1,3 +1,4 @@
+import { applyEdits, modify } from "jsonc-parser";
 import fs from "node:fs";
 import path from "node:path";
 import { demoPaths, findProject, listDemos } from "./demos";
@@ -21,7 +22,7 @@ export function addDemo(name: string, { from, title }: { from: string; title?: s
     // Read and written, since copyFileSync cannot read the files inside a compiled binary.
     fs.writeFileSync(path.join(target, file), fs.readFileSync(source));
   }
-  setTitle(demoPaths(name).config, title ?? name.charAt(0).toUpperCase() + name.slice(1));
+  retitle(demoPaths(name).config, title ?? name.charAt(0).toUpperCase() + name.slice(1));
   return target;
 }
 
@@ -44,10 +45,9 @@ function templateFiles(template: string) {
 /** A demo's files by their path in its folder, leaving out what git ignores, such as the binaries a build script put in image/bin/. */
 const demoFiles = (dir: string) => new Map(sourceFiles(dir).map((file) => [file, path.join(dir, file)]));
 
-/** Replaces the title in place, keeping the rest of the file's formatting. */
-function setTitle(file: string, title: string) {
+/** Sets the title and drops the description, which is about the demo that was copied, keeping the rest of the file's formatting. */
+function retitle(file: string, title: string) {
   const text = fs.readFileSync(file, "utf8");
-  const edited = text.replace(/("title"\s*:\s*)"(?:[^"\\]|\\.)*"/, (_, key) => key + JSON.stringify(title));
-  if (JSON.parse(edited).title === title) return fs.writeFileSync(file, edited);
-  fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(text), title }, null, 2)}\n`);
+  const titled = applyEdits(text, modify(text, ["title"], title, {}));
+  fs.writeFileSync(file, applyEdits(titled, modify(titled, ["description"], undefined, {})));
 }

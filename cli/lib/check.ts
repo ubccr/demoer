@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { demoPaths, parseConfig, shown } from "./demos";
+import { demoPaths, indexMarkdown, parseConfig, shown } from "./demos";
 import { CliError } from "./errors";
 import { isExternal } from "../../src/lib/pages";
 import { findLinks, findTitle } from "./markdown";
 import { contiguousCount, readPageFiles } from "./pages";
 import { imageState, staleMessage } from "./sources";
+import { count } from "./text";
 
 export interface Problem {
   severity: "error" | "warning";
@@ -67,16 +68,32 @@ export function checkDemo(demo: string): Problem[] {
   return problems;
 }
 
+function checkIndexMarkdown(): Problem[] {
+  const file = indexMarkdown();
+  if (!fs.existsSync(file)) return [];
+  const text = fs.readFileSync(file, "utf8");
+  const problems: Problem[] = [];
+  if (!findTitle(text)) problems.push({ severity: "warning", file: shown(file), message: 'no "# " heading, so the browser tab calls the index page "Demos"' });
+  for (const { target, line } of findLinks(text)) {
+    if (!URL.canParse(target)) problems.push({ severity: "error", file: shown(file), line, message: `${target}: the build copies nothing beside the index page, so links and images need a full URL such as https://example.org/` });
+  }
+  return problems;
+}
+
 export function formatProblem({ severity, file, line, message }: Problem) {
   return `${file}${line ? `:${line}` : ""}: ${severity}: ${message}`;
 }
 
-/** Prints the demo's problems, and throws if any is an error. */
-export function requireNoErrors(demo: string) {
-  const problems = checkDemo(demo);
+export function report(demos: string[], { index = false } = {}) {
+  const problems = [...demos.flatMap(checkDemo), ...(index ? checkIndexMarkdown() : [])];
   for (const problem of problems) console.log(formatProblem(problem));
   const errors = problems.filter((p) => p.severity === "error").length;
-  if (errors) throw new CliError(`${demo} has ${errors} ${errors === 1 ? "error" : "errors"}: fix them, or build anyway with --no-check.`);
+  return { errors, warnings: problems.length - errors };
+}
+
+export function requireNoErrors(...args: Parameters<typeof report>) {
+  const { errors } = report(...args);
+  if (errors) throw new CliError(`Not built, because of ${count(errors, "error")}: fix them, or build anyway with --no-check.`);
 }
 
 function lineOf(text: string, needle: string) {

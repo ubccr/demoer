@@ -113,7 +113,7 @@ test("build refuses a demo with errors", () => {
   write("demos/alpha/pages/1.md", "# One\n\n[Nowhere](#7)\n");
   const { status, out } = demoer("build", "alpha");
   expect(out).toContain("#7 links to a page that does not exist");
-  expect(out).toContain("alpha has 1 error: fix them, or build anyway with --no-check.");
+  expect(out).toContain("Not built, because of 1 error: fix them, or build anyway with --no-check.");
   expect(status).toBe(1);
 });
 
@@ -159,6 +159,7 @@ describe("page", () => {
 describe("add", () => {
   test("copies a demo, leaving out what git ignores, and sets the title", () => {
     makeDemo();
+    write("demos/alpha/demo.json", `${JSON.stringify({ ...CONFIG, description: "About alpha" }, null, 2)}\n`);
     write("demos/alpha/image/bin/big", "binary");
     write("demos/alpha/image/.gitignore", "bin/\n");
     spawnSync("git", ["init", "-q"], { cwd: root });
@@ -166,6 +167,7 @@ describe("add", () => {
     expect(out).toContain("Created demos/my-demo from alpha.");
     expect(status).toBe(0);
     expect(JSON.parse(read("demos/my-demo/demo.json"))).toEqual({ ...CONFIG, title: 'Say "hi"' });
+    expect(read("demos/my-demo/demo.json")).toBe(`${JSON.stringify({ ...CONFIG, title: 'Say "hi"' }, null, 2)}\n`);
     expect(read("demos/my-demo/pages/1.md")).toBe(read("demos/alpha/pages/1.md"));
     expect(fs.existsSync(path.join(root, "demos/my-demo/image/setup.sh"))).toBe(true);
     expect(fs.existsSync(path.join(root, "demos/my-demo/image/bin/big"))).toBe(false);
@@ -205,8 +207,9 @@ test("ls lists each demo's title, pages, app and image, also as JSON", () => {
       "",
     ].join("\n"),
   );
+  write("demos/alpha/demo.json", JSON.stringify({ ...CONFIG, description: "About alpha" }));
   const [alpha, , gamma] = JSON.parse(demoer("list", "--json").out);
-  expect(alpha).toMatchObject({ name: "alpha", title: "Alpha", pages: 2, terminals: 2, app: { title: "Site", port: 80 }, image: { state: "built", usedMiB: 0 } });
+  expect(alpha).toMatchObject({ name: "alpha", title: "Alpha", description: "About alpha", pages: 2, terminals: 2, app: { title: "Site", port: 80 }, image: { state: "built", usedMiB: 0 } });
   expect(gamma).toEqual({ name: "gamma", pages: 0, image: { state: "missing" } });
 });
 
@@ -289,6 +292,83 @@ describe("build", () => {
     expect(copy.blocks).toBe(0);
     expect(copy.ino).toBe(fs.statSync(disk).ino);
     expect(Math.floor(copy.mtimeMs / 1000)).toBe(Math.floor(fs.statSync(disk).mtimeMs / 1000));
+  });
+});
+
+describe("build --all", () => {
+  const items = (html: string) => [...html.matchAll(/<a (data-demo|href)="([^"]+)"><span class="title">([^<]*)<\/span>(?:<span class="description">([^<]*)<\/span>)?/g)].map((m) => m.slice(1) as (string | undefined)[]);
+
+  test("builds every demo and an index page with demos/index.md's heading and introduction", () => {
+    makeDemo();
+    makeDemo("beta");
+    write("demos/beta/demo.json", JSON.stringify({ ...CONFIG, title: "Beta <b>", description: "Second & last" }));
+    write("demos/index.md", "Before.\n\n# Our *demos*\n\nTry [one](https://example.org/) <kbd>now</kbd>.\n");
+    const { status, out } = demoer("build", "--all");
+    expect(out).toContain("Built 2 demos and dist/index.html");
+    expect(status).toBe(0);
+    expect(fs.existsSync(path.join(root, "dist/alpha/_demoer/index.html"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "dist/beta/_demoer/index.html"))).toBe(true);
+
+    const index = read("dist/index.html");
+    expect(index).toContain("<title>Our demos</title>");
+    expect(index).toContain('<p>Before.</p>\n<h1>Our <em>demos</em></h1>\n<p>Try <a href="https://example.org/">one</a> <kbd>now</kbd>.</p>');
+    expect(items(index)).toEqual([
+      ["data-demo", "alpha", "Alpha", undefined],
+      ["data-demo", "beta", "Beta &lt;b&gt;", "Second &amp; last"],
+    ]);
+  });
+
+  test("links to the --url pattern, and is headed Demos without demos/index.md", () => {
+    makeDemo();
+    expect(demoer("build", "--url", "https://{name}-demo.example.org/").status).toBe(0);
+    const index = read("dist/index.html");
+    expect(index).toContain("<h1>Demos</h1>");
+    expect(items(index)).toEqual([["href", "https://alpha-demo.example.org/", "Alpha", undefined]]);
+
+    for (const url of ["https://demo.example.org/", "https://example.org/{name}/", "file:///{name}", "{name}"]) {
+      expect(demoer("build", "--url", url).out).toContain("Give an http or https URL with {name} in its host");
+    }
+    expect(demoer("build", "alpha", "--url", "https://{name}.example.org/").out).toContain("--all and --url build every demo: leave out alpha.");
+  });
+
+  test("builds nothing when a demo or demos/index.md has errors", () => {
+    makeDemo();
+    makeDemo("beta");
+    fs.rmSync(path.join(root, "demos/beta/pages/1.md"));
+    write("demos/index.md", "No heading, and [a link](#2) and ![an image](logo.png).\n");
+    const { status, out } = demoer("build", "--all");
+    expect(out).toContain('demos/index.md: warning: no "# " heading');
+    expect(out).toContain("demos/index.md:1: error: #2: the build copies nothing beside the index page");
+    expect(out).toContain("demos/index.md:1: error: logo.png: the build copies nothing beside the index page");
+    expect(out).toContain("Not built, because of 3 errors: fix them, or build anyway with --no-check.");
+    expect(status).toBe(1);
+    expect(fs.existsSync(path.join(root, "dist"))).toBe(false);
+
+    expect(demoer("check").out).toContain("Checked 2 demos: 3 errors, 1 warning.");
+    expect(demoer("check", "alpha").out).toContain("Checked alpha: 0 errors, 0 warnings.");
+  });
+
+  test("preview --all serves the index page on the bare host and each demo on its subdomain", async () => {
+    makeDemo();
+    expect(demoer("build", "--all").status).toBe(0);
+    const server = Bun.spawn([process.execPath, MAIN, "preview", "--all", "--port", "0"], { cwd: root, env: env(), stdout: "pipe", stderr: "inherit" });
+    try {
+      const reader = server.stdout.getReader();
+      let printed = "";
+      while (!printed.includes("Ctrl-C")) printed += new TextDecoder().decode((await reader.read()).value);
+      expect(printed).toMatch(/Serving dist\/index\.html at http:\/\/localhost:\d+\/, and each demo at http:\/\/<name>\.localhost:\d+\/ /);
+      const base = new URL(printed.match(/at (http:\/\/\S+?\/),/)![1]);
+      const get = (host: string, pathname: string) => fetch(`http://127.0.0.1:${base.port}${pathname}`, { headers: { Host: `${host}:${base.port}` } });
+
+      expect(await (await get("localhost", "/")).text()).toBe(read("dist/index.html"));
+      for (const file of ["/index.html", "/alpha/_demoer/"]) expect((await get("localhost", file)).status).toBe(404);
+      expect(await (await get("alpha.localhost", "/_demoer/")).text()).toBe(read("dist/alpha/_demoer/index.html"));
+      expect(await (await get("alpha.localhost", "/some/app/path")).text()).toBe(read("dist/alpha/index.html"));
+      expect((await get("beta.localhost", "/_demoer/")).status).toBe(404);
+    } finally {
+      server.kill();
+      await server.exited;
+    }
   });
 });
 

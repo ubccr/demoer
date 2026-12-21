@@ -1,7 +1,9 @@
-import { Command, InvalidArgumentError } from "@commander-js/extra-typings";
-import { existsSync } from "node:fs";
-import { demoPaths, resolveDemo, shown } from "../lib/demos";
+import { Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { demoPaths, listDemos, projectRoot, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
+import { count } from "../lib/text";
 
 const DEMO = "the demo, optional when demos/ holds only one";
 const NGINX_CONFIG = "https://github.com/ubccr/demoer/blob/main/deploy/nginx.conf";
@@ -10,6 +12,13 @@ function port(value: string) {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 0 || n > 65535) throw new InvalidArgumentError("Give a port from 1 to 65535, or 0 for any free one.");
   return n;
+}
+
+function urlTemplate(value: string) {
+  const url = URL.parse(value);
+  // In the host, since a demo only works at the root of its own origin.
+  if (!url?.hostname.includes("{name}") || !/^https?:$/.test(url.protocol)) throw new InvalidArgumentError("Give an http or https URL with {name} in its host, such as https://{name}.demos.example.org/.");
+  return value;
 }
 
 function listening(server: { url: URL }, hostname: string) {
@@ -33,28 +42,44 @@ export const serve = new Command("serve")
   });
 
 export const build = new Command("build")
-  .description("Check a demo, then write its site into dist/<demo>/")
+  .description("Check a demo, then write its site into dist/<demo>/; with --all, build every demo and an index page listing them")
   .argument("[demo]", DEMO)
+  .option("--all", "build every demo, then write dist/index.html, a page linking to each one")
+  .addOption(new Option("--url <template>", "where the index page links, with {name} for the demo's name; by default <name>.<the page's host>; implies --all").argParser(urlTemplate).implies({ all: true }))
   .option("--no-check", "build even when demoer check finds errors")
-  .action(async (name, { check }) => {
-    const demo = resolveDemo(name);
-    const [{ requireNoErrors }, { buildSite }, { finish }] = await Promise.all([import("../lib/check"), import("../lib/build"), import("../lib/progress")]);
-    if (check) requireNoErrors(demo);
+  .action(async (name, { all, url, check }) => {
+    if (all && name !== undefined) throw new CliError(`--all and --url build every demo: leave out ${name}.`);
+    const demos = all ? listDemos() : [resolveDemo(name)];
+    if (!demos.length) throw new CliError("demos/ has no demo yet: create one with demoer add <name>.");
+    const [{ requireNoErrors }, { buildSite }, { renderIndexPage }, { finish }] = await Promise.all([import("../lib/check"), import("../lib/build"), import("../lib/index-page"), import("../lib/progress")]);
+    if (check) requireNoErrors(demos, { index: all });
     const started = performance.now();
-    const out = await buildSite(demo);
-    finish(`Built ${shown(out)}/ in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy it with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);
+    for (const demo of demos) await buildSite(demo);
+    if (all) writeFileSync(path.join(projectRoot(), "dist/index.html"), renderIndexPage(url));
+    const built = all ? `${count(demos.length, "demo")} and dist/index.html` : `dist/${demos[0]}/`;
+    finish(`Built ${built} in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy dist/ with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);
   });
 
 export const preview = new Command("preview")
-  .description("Serve a demo's built site from dist/<demo>/ at http://localhost:4173/")
+  .description("Serve a demo's built site from dist/<demo>/ at http://localhost:4173/; with --all, the index page there and each demo at <name>.localhost")
   .argument("[demo]", DEMO)
+  .option("--all", "serve dist/index.html, and each demo on its own subdomain, as the nginx config does")
   .option("--port <port>", "the port to listen on", port, 4173)
   .option("--host <address>", "the address to listen on: 0.0.0.0 for every network", "localhost")
   .action(async (name, opts) => {
+    if (opts.all && name !== undefined) throw new CliError("Give a demo or --all, not both.");
+    const listen = { port: opts.port, hostname: opts.host };
+    if (opts.all) {
+      const dist = path.join(projectRoot(), "dist");
+      if (!existsSync(path.join(dist, "index.html"))) throw new CliError("dist/index.html is not built: run demoer build --all.");
+      const { serveDist } = await import("../lib/server");
+      const base = new URL(listening(serveDist(dist, listen), opts.host));
+      return console.log(`Serving dist/index.html at ${base.href}, and each demo at ${base.protocol}//<name>.${base.host}/ (Ctrl-C stops).`);
+    }
     const demo = resolveDemo(name);
     const out = demoPaths(demo).dist;
     if (!existsSync(out)) throw new CliError(`${shown(out)}/ is not built: run demoer build ${demo}.`);
     const { serveDir } = await import("../lib/server");
-    const server = serveDir(out, { port: opts.port, hostname: opts.host });
+    const server = serveDir(out, listen);
     console.log(`Serving ${shown(out)}/ at ${listening(server, opts.host)} (Ctrl-C stops).`);
   });

@@ -22,6 +22,7 @@ export const DemoSchema = z
   .strictObject({
     $schema: z.string().optional().describe("This file's JSON Schema, for editors."),
     title: z.string().min(1).describe("The demo's name, shown in the page header and the browser tab."),
+    description: z.string().min(1).optional().describe("One line about the demo, shown under its title on the index page that demoer build --all writes."),
     memoryMiB: z.int().positive().describe("The machine's memory, in MiB."),
     terminals: z.array(TerminalSchema).describe("The terminal tabs, in order."),
     app: AppSchema.optional(),

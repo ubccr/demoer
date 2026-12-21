@@ -84,6 +84,7 @@ demos/<name>/
 {
   "$schema": "https://raw.githubusercontent.com/ubccr/demoer/main/schema/demo.schema.json",
   "title": "Nginx",
+  "description": "Serve a page with nginx, edit it, and watch the requests arrive in the access log.",
   "memoryMiB": 1024,
   "terminals": [
     { "title": "Shell" },
@@ -96,6 +97,7 @@ demos/<name>/
 | Field | Meaning |
 | --- | --- |
 | `title` | Shown in the header and the browser tab. |
+| `description` | Optional. One line shown under the title on the [index page](#hosting-several-demos). `demoer add` leaves it out of the copy. |
 | `memoryMiB` | The machine's memory. The image build uses at least 1024. |
 | `terminals` | Each one is a tab, started when the machine boots. Without `command`, a tab runs a login shell as `user`. `readOnly` ignores typing and moves the tab to the bottom panel, where logs belong. |
 | `app` | Optional. A tab showing the web server on `port` inside the machine, opened at `path`. The demo counts as ready once that path answers. |
@@ -140,14 +142,14 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | Command | What it does |
 | --- | --- |
 | `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
-| `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image was built from the current `image/` files. Files are compared by content, so a fresh clone's new file times don't count as changes. Checks every demo when the name is left out. |
+| `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image was built from the current `image/` files. Files are compared by content, so a fresh clone's new file times don't count as changes. Checks every demo, and `demos/index.md`, when the name is left out. |
 | `ls [--json]` | Lists each demo with its title, page count, app and disk image: when it was built and its size, or what to run when it is missing or out of date. `list` works too, and `--json` prints the same for scripts. |
 | `page add [name] <title> [--at <n>]`<br>`page move [name] <from> <to>` | Inserts or reorders pages, renumbering files and links. |
 | `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
-| `build <name> [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. |
-| `preview <name> [--port <n>]` | Serves `dist/<name>/` at http://localhost:4173/. |
+| `build <name> [--no-check]`<br>`build --all [--url <template>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). |
+| `preview <name> [--port <n>]`<br>`preview --all` | Serves `dist/<name>/` at http://localhost:4173/. `--all` serves the index page there, and each demo at `http://<name>.localhost:4173/`. |
 
 To serve two demos at once, give the second its own `--port`.
 
@@ -173,6 +175,20 @@ rsync -aS dist/ server:/srv/demos/
 [`deploy/nginx.conf`](deploy/nginx.conf) serves each demo on its own subdomain, `<name>.demos.example.org`, from `/srv/demos/<name>/`, with a wildcard certificate.
 
 Visitors' changes to the machine are kept in their browser and tied to the image's URL, size and ETag. Deploying a new image clears them, so everyone starts from the new image. An ETag that changes on its own clears them too, as happens behind a load balancer whose servers have different file times.
+
+### Hosting several demos
+
+`demoer build --all` builds every demo and writes `dist/index.html`, a page listing each demo's title and description with a link to it. Copy all of `dist/` to the server, and serve `index.html` on the bare domain, as the second server block in [`deploy/nginx.conf`](deploy/nginx.conf) does for `demos.example.org`.
+
+By default the page links each demo to `<name>.` followed by its own host, so the index at `demos.example.org` links to `nginx.demos.example.org`. For another layout, give the links' pattern with `{name}` in the host, since each demo needs an origin of its own:
+
+```sh
+demoer build --url 'https://{name}-demo.example.org/'
+```
+
+An optional `demos/index.md` is shown above the list, and its `#` heading also names the browser tab. The build copies nothing beside the page, so links and images in it need full URLs. Without the file, the page is headed "Demos".
+
+`demoer preview --all` serves the index at http://localhost:4173/ and each demo at `http://<name>.localhost:4173/`, which browsers resolve to your own computer without setup.
 
 ## How it works
 

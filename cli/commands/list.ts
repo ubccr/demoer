@@ -15,6 +15,7 @@ interface DemoSummary {
   name: string;
   /** Missing when demo.json has errors. */
   title?: string;
+  description?: string;
   pages: number;
   terminals?: number;
   app?: { title: string; port: number };
@@ -35,6 +36,7 @@ function summarize(name: string): DemoSummary {
   return {
     name,
     title: config?.title,
+    description: config?.description,
     pages: fs.existsSync(paths.pages) ? readPageFiles(paths.pages).numbered.size : 0,
     terminals: config?.terminals.length,
     app: config?.app && { title: config.app.title, port: config.app.port },
