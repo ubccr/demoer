@@ -30,17 +30,17 @@
 
 ## Install
 
-Download `demoer` for Linux or macOS (x64 or arm64) from the [releases](https://github.com/ubccr/demoer/releases) and put it on your `PATH`:
+On Linux (glibc) or macOS, x64 or arm64:
 
 ```sh
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-arch=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
-curl -fLo demoer "https://github.com/ubccr/demoer/releases/latest/download/demoer-$os-$arch"
-chmod +x demoer && sudo mv demoer /usr/local/bin/
+curl -fsSL https://raw.githubusercontent.com/ubccr/demoer/main/install.sh | sh
 ```
 
-> [!NOTE]
-> The macOS binary is not signed yet. Clear the quarantine flag once with `xattr -d com.apple.quarantine demoer`.
+[`install.sh`](install.sh) downloads the latest [release](https://github.com/ubccr/demoer/releases), checks it against the release's `SHA256SUMS`, and puts it in `~/.local/bin`, without `sudo`. Run it again to upgrade; `demoer --version` prints the version you have. To choose the version or the folder, set `DEMOER_VERSION` or `DEMOER_INSTALL_DIR`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ubccr/demoer/main/install.sh | DEMOER_VERSION=2.0.0 DEMOER_INSTALL_DIR=~/bin sh
+```
 
 ## Quick start
 
@@ -218,3 +218,5 @@ The web app and the CLI live in this repository and need Bun 1.5 or later. Run `
 | `bun run release [target]` | Compiles `demoer` for Linux and macOS, x64 and arm64, into `.demoer/release/` with a `SHA256SUMS` file. Each binary carries Bun, the built app, the templates and the kernel, about 160 MB. Pass a target such as `linux-arm64` to build just one. |
 
 The `nginx` template is `demos/nginx`, and `blank` is `templates/blank`.
+
+To release, push a version tag such as `v2.0.0`. CI builds the binaries, which take their `--version` from the tag, into a draft release, and `install.sh` sees them once you publish it. Run from source, `demoer --version` prints `dev`.
