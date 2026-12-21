@@ -5,7 +5,7 @@ import { errorMessage } from "../../src/lib/error-message";
 import { readContent, renderIndex } from "./content";
 import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
-import { bundleFiles } from "./embedded";
+import { appPage, bundleFiles } from "./embedded";
 import { isPageAsset } from "./pages";
 import { imageState, staleMessage } from "./sources";
 
@@ -144,7 +144,7 @@ export function serveDemo(demo: string, listen: Listen) {
   const app = bundleFiles("app");
   const live = demoRoutes(demo);
   const page = () => {
-    const { ok, html } = live.page(fs.readFileSync(app.get("_demoer/index.html")!, "utf8"));
+    const { ok, html } = live.page(fs.readFileSync(appPage(app), "utf8"));
     return new Response(html, { status: ok ? 200 : 500, headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache" } });
   };
   return Bun.serve({

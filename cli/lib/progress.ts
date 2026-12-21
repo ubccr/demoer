@@ -7,12 +7,12 @@ const live = process.stdout.isTTY === true && process.env.CI !== "true";
 // clack catches Ctrl-C to draw its cancel message, which would otherwise leave the command running.
 const onCancel = () => process.exit(130);
 
-/** Text without what changes how many rows it takes on screen other than its new lines: escape codes, tabs and control characters. */
+/** Text without escape codes, tabs or control characters other than new lines, so the length of each line is the columns it takes. */
 const plain = (text: string) =>
   Bun.stripANSI(text)
     .replace(/\r\n?/g, "\n")
     .replace(/\t/g, "  ")
-    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
+    .replace(/(?!\n)\p{Cc}/gu, "");
 
 /** Text cut to one row of the terminal, less room columns for what is drawn beside it. */
 function fit(text: string, room = 12) {

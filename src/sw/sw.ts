@@ -41,7 +41,7 @@ self.addEventListener("fetch", (event) => {
 const failed = (req: Request) => (err: unknown) => {
   const message = `Demoer's service worker could not relay this request: ${errorMessage(err)}`;
   if (req.mode !== "navigate") return new Response(message, { status: 502, headers: { "content-type": "text/plain" } });
-  return page(502, "The request failed", `<p>${escape(message)}</p><p>Reload the page to try again.</p>`);
+  return page(502, "The request failed", `<p>${escapeHtml(message)}</p><p>Reload the page to try again.</p>`);
 };
 
 // Only a top-level navigation falls back to the demo page: a frame that did would show the demo inside itself.
@@ -86,7 +86,9 @@ async function relay(req: Request): Promise<Response> {
 
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const bodyStream = new ReadableStream<Uint8Array>({
-    start: (controller) => void (stream = controller),
+    start(controller) {
+      stream = controller;
+    },
     cancel: () => {
       events.postMessage({ type: "cancel" } satisfies GuestHttpCancel);
       events.close();
@@ -113,7 +115,7 @@ async function relay(req: Request): Promise<Response> {
     return page(
       503,
       "Waiting for the app",
-      `<p>The machine is running, but the app is not answering yet. This page retries every second.</p><p style="color:#71717a;font-size:.875rem">${escape(message)}</p>`,
+      `<p>The machine is running, but the app is not answering yet. This page retries every second.</p><p style="color:#71717a;font-size:.875rem">${escapeHtml(message)}</p>`,
       true,
     );
   }
@@ -137,4 +139,4 @@ function page(status: number, title: string, body: string, refresh = false) {
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
-const escape = (s: string) => s.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+const escapeHtml = (s: string) => s.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));

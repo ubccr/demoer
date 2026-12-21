@@ -164,5 +164,6 @@
 
 /* xterm paints its viewport black, which shows as a frame against the panel's padding. */
 .term-panel .xterm-viewport {
+  /* biome-ignore lint/complexity/noImportantStyles: xterm sets the color in the element's style attribute, which only !important overrides. */
   background-color: transparent !important;
 }

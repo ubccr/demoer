@@ -23,7 +23,7 @@ class TunnelWebSocket extends EventTarget {
     super();
     const target = new URL(url, location.href);
     const worker = navigator.serviceWorker?.controller;
-    // A socket to another host, or on a page no service worker controls, is the browser's own: a constructor that returns an object gives that object to its caller.
+    // biome-ignore lint/correctness/noConstructorReturn: a socket to another host, or on a page no service worker controls, has to be the browser's own, and a constructor that returns an object gives that object to its caller.
     if (target.host !== location.host || !worker) return new NativeWebSocket(url, protocols) as unknown as TunnelWebSocket;
     this.url = target.href.replace(/^http/, "ws");
     const { port1, port2 } = new MessageChannel();

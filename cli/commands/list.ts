@@ -71,7 +71,7 @@ export const list = new Command("list")
     const dir = path.join(path.relative(process.cwd(), projectRoot()) || ".", "demos");
     if (!demos.length) return console.log(`No demos in ${dir}/ yet: create one with demoer add <name>.`);
 
-    console.log(styleText("bold", `${count(demos.length, "demo")} in ${dir}/`) + "\n");
+    console.log(`${styleText("bold", `${count(demos.length, "demo")} in ${dir}/`)}\n`);
     const header = ["NAME", "TITLE", "PAGES", "APP"];
     const rows = demos.map((demo) => [demo.name, demo.title ?? "demo.json has errors", String(demo.pages), demo.app ? `${demo.app.title} :${demo.app.port}` : "-"]);
     const widths = header.map((title, i) => Math.max(title.length, ...rows.map((row) => row[i].length)));

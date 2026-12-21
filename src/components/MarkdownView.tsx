@@ -134,7 +134,7 @@ export const MarkdownView = memo(function MarkdownView({ children }: { children:
               {className === "markdown-alert-title" ? Children.map(children, (c) => (typeof c === "string" ? c.charAt(0) + c.slice(1).toLowerCase() : c)) : children}
             </p>
           ),
-          img: ({ src, node: _node, ...props }) => <img src={typeof src === "string" ? assetUrl(src) : src} {...props} />,
+          img: ({ src, alt = "", node: _node, ...props }) => <img src={typeof src === "string" ? assetUrl(src) : src} alt={alt} {...props} />,
         }}
       >
         {children}

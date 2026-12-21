@@ -14,12 +14,16 @@ function ended(end: PtyEnd, program: string) {
   return `${program} ended`;
 }
 
+// One array for every render, since the terminal starts its program again when command changes.
+const LOGIN_SHELL: string[] = [];
+
 /** Runs command in the guest (the login shell when it is empty) and shows it in an xterm, offering to start it again when it ends; the process is killed on unmount. */
-export function TerminalView({ vm, index, command = [], readOnly = false }: { vm: Kernel; index: number } & Omit<TerminalConfig, "title">) {
+export function TerminalView({ vm, index, command = LOGIN_SHELL, readOnly = false }: { vm: Kernel; index: number } & Omit<TerminalConfig, "title">) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const el = host.current!;
+    const el = host.current;
+    if (!el) return;
     let disposed = false;
     let proc: Pty | undefined;
     let exited = false;
@@ -102,7 +106,7 @@ export function TerminalView({ vm, index, command = [], readOnly = false }: { vm
       proc?.kill();
       term.dispose();
     };
-  }, [vm]);
+  }, [vm, index, command, readOnly]);
 
   return (
     <div className="term-panel h-full bg-terminal p-2">

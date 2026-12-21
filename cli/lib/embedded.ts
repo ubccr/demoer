@@ -25,3 +25,10 @@ export function bundleFiles(bundle: Bundle): Map<string, string> {
   }
   return new Map(listFiles(dir).map((file) => [file, path.join(dir, file)]));
 }
+
+/** Where the web app's page is, which a build or a server puts a demo's content into. */
+export function appPage(app: Map<string, string>) {
+  const file = app.get("_demoer/index.html");
+  if (!file) throw new CliError("The web app has no _demoer/index.html: build it again with bun run build:app in the demoer repository.");
+  return file;
+}

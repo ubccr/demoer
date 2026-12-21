@@ -54,7 +54,12 @@ export interface DocumentCookies {
   set(cookie: string): void;
 }
 
-const documentCookies: DocumentCookies = { get: () => document.cookie, set: (cookie) => void (document.cookie = cookie) };
+const documentCookies: DocumentCookies = {
+  get: () => document.cookie,
+  set(cookie) {
+    document.cookie = cookie;
+  },
+};
 
 const serialize = ({ name, value, path, expires, remove }: CookieChange) =>
   `${name}=${value}; Path=${path}${remove ? "; Max-Age=0" : expires === undefined ? "" : `; Expires=${new Date(expires).toUTCString()}`}`;

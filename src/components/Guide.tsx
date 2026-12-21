@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsUpDownIcon } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { MarkdownView } from "~/components/MarkdownView";
 import { Button } from "~/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
@@ -19,15 +19,11 @@ function usePageNumber(count: number) {
 export function Guide() {
   const { pages } = useContent();
   const page = usePageNumber(pages.length);
-  const scroller = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: 0 });
-  }, [page]);
 
   return (
     <section className="grid h-full grid-rows-[minmax(0,1fr)_auto]">
-      <div ref={scroller} className="overflow-y-auto px-6 py-6">
+      {/* Keyed by the page, so each page gets a new element and starts scrolled to its top. */}
+      <div key={page} className="overflow-y-auto px-6 py-6">
         <MarkdownView>{pages[page - 1]?.markdown ?? ""}</MarkdownView>
       </div>
       <nav className="flex items-center justify-between gap-2 border-t px-3 py-2">
@@ -43,6 +39,7 @@ export function Guide() {
           <DropdownMenuContent side="top" align="center" className="w-72">
             <DropdownMenuGroup>
               {pages.map(({ title }, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a page is known by its number, which is its place in the list.
                 <DropdownMenuItem key={i} onClick={() => (location.hash = String(i + 1))}>
                   <span className="w-4 text-end text-muted-foreground tabular-nums">{i + 1}</span>
                   <span className="flex-1 truncate">{title}</span>

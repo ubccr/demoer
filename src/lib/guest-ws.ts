@@ -77,14 +77,11 @@ export class WebSocketReader {
     } else if (opcode === OP.pong) {
       events.push({ type: "pong" });
     } else if (opcode === OP.text || opcode === OP.binary || (opcode === OP.continuation && this.#message)) {
-      if (opcode !== OP.continuation) {
-        this.#message = [];
-        this.#messageOpcode = opcode;
-      }
-      this.#message!.push(payload);
+      if (opcode !== OP.continuation) this.#messageOpcode = opcode;
+      const parts = (opcode === OP.continuation && this.#message) || [];
+      parts.push(payload);
+      this.#message = fin ? null : parts;
       if (!fin) return;
-      const parts = this.#message!;
-      this.#message = null;
       const data = parts.length === 1 ? parts[0] : (parts.reduce(concat, new Uint8Array(0)) as Uint8Array<ArrayBuffer>);
       // Decoded only once whole, since a character can be split between fragments.
       events.push(this.#messageOpcode === OP.text ? { type: "text", data: decoder.decode(data) } : { type: "binary", data });
@@ -114,10 +111,11 @@ export async function guestWebSocket(vm: Kernel, guestPort: number, open: WsOpen
 
   let buf: Uint8Array = new Uint8Array(0);
   let end = -1;
-  while ((end = headEnd(buf)) < 0) {
+  while (end < 0) {
     const { value, done } = await reader.read();
     if (done) return fail("the guest closed the connection during the handshake");
     buf = concat(buf, value);
+    end = headEnd(buf);
   }
   let head: { status: number; statusText: string; headers: Header[] };
   try {

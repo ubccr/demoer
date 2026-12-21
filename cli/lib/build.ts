@@ -3,7 +3,7 @@ import path from "node:path";
 import { readContent, renderIndex } from "./content";
 import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
-import { bundleFiles } from "./embedded";
+import { appPage, bundleFiles } from "./embedded";
 import { CliError } from "./errors";
 import { isPageAsset } from "./pages";
 
@@ -18,7 +18,7 @@ export async function buildSite(demo: string) {
   for (const [relative, file] of app) {
     if (relative !== "_demoer/index.html" && relative !== "_demoer/index.html.gz") await Bun.write(path.join(out, relative), Bun.file(file));
   }
-  const index = renderIndex(await Bun.file(app.get("_demoer/index.html")!).text(), content);
+  const index = renderIndex(await Bun.file(appPage(app)).text(), content);
   await Bun.write(path.join(out, "_demoer/index.html"), index);
   await Bun.write(path.join(out, "_demoer/index.html.gz"), Bun.gzipSync(index, { level: 9 }));
 

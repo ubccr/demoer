@@ -30,7 +30,7 @@ export const DemoSchema = z
   .describe("A Demoer demo: see https://github.com/ubccr/demoer#writing-a-demo");
 
 /** The JSON Schema of demo.json, as committed in schema/demo.schema.json. */
-export const demoJsonSchema = () => JSON.stringify(z.toJSONSchema(DemoSchema, { target: "draft-2020-12" }), null, 2) + "\n";
+export const demoJsonSchema = () => `${JSON.stringify(z.toJSONSchema(DemoSchema, { target: "draft-2020-12" }), null, 2)}\n`;
 
 export type TerminalConfig = z.infer<typeof TerminalSchema>;
 export type AppConfig = z.infer<typeof AppSchema>;

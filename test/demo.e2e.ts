@@ -158,7 +158,9 @@ test("relays the app's headers, cookies, redirects and streamed bodies", async (
 
   await site.evaluate(() => fetch("/e2e/set").then((r) => r.text()));
   expect(await site.evaluate(() => document.cookie)).toContain("flavor=oatmeal");
-  await site.evaluate(() => void (document.cookie = "fromjs=1; path=/"));
+  await site.evaluate(() => {
+    document.cookie = "fromjs=1; path=/";
+  });
   const echoed = await site.evaluate(() => fetch("/e2e/headers", { method: "POST", headers: { "X-CSRF-Token": "t0k" } }).then((r) => r.text()));
   expect(echoed).toContain("csrf=t0k origin=http://localhost:80 referer=http://localhost:80/ host=localhost:80");
   expect(echoed).toMatch(/cookie=.*flavor=oatmeal/);
