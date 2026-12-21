@@ -7,7 +7,7 @@ import { CliError } from "./errors";
 import { sourceFiles } from "./files";
 
 /** Copies a template or one of the project's demos to demos/<name> and sets its title, starting a project in the current folder when there is none; returns the new demo's folder. */
-export function addDemo(name: string, { from, title }: { from: string; title?: string }) {
+export async function addDemo(name: string, { from, title }: { from: string; title?: string }) {
   if (!/^[a-z\d](?:[a-z\d-]*[a-z\d])?$/.test(name)) {
     throw new CliError(`"${name}" can't name a demo: use lowercase letters, digits and hyphens, since it becomes the demo's subdomain.`);
   }
@@ -17,11 +17,7 @@ export function addDemo(name: string, { from, title }: { from: string; title?: s
   if (fs.existsSync(target)) throw new CliError(`demos/${name} already exists.`);
 
   const files = listDemos().includes(from) ? demoFiles(demoPaths(from).dir) : templateFiles(from);
-  for (const [file, source] of files) {
-    fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
-    // Read and written, since copyFileSync cannot read the files inside a compiled binary.
-    fs.writeFileSync(path.join(target, file), fs.readFileSync(source));
-  }
+  for (const [file, source] of files) await Bun.write(path.join(target, file), Bun.file(source));
   retitle(demoPaths(name).config, title ?? name.charAt(0).toUpperCase() + name.slice(1));
   return target;
 }
@@ -34,12 +30,11 @@ function startProject(root: string) {
   if (missing.length) fs.appendFileSync(ignore, `${lines.length && lines.at(-1) !== "" ? "\n" : ""}${missing.join("\n")}\n`);
 }
 
-function templateFiles(template: string) {
-  if (!(TEMPLATES as readonly string[]).includes(template)) {
-    const demos = listDemos();
-    throw new CliError(`No template or demo is called ${template}. The templates are ${TEMPLATES.join(" and ")}${demos.length ? `, and the demos ${demos.join(", ")}` : ""}.`);
-  }
-  return bundleFiles(template as (typeof TEMPLATES)[number]);
+function templateFiles(name: string) {
+  const template = TEMPLATES.find((t) => t === name);
+  if (template) return bundleFiles(template);
+  const demos = listDemos();
+  throw new CliError(`No template or demo is called ${name}. The templates are ${TEMPLATES.join(" and ")}${demos.length ? `, and the demos ${demos.join(", ")}` : ""}.`);
 }
 
 /** A demo's files by their path in its folder, leaving out what git ignores, such as the binaries a build script put in image/bin/. */

@@ -1,5 +1,6 @@
+import { errorMessage } from "../lib/error-message";
 import { injectAfterHead } from "../lib/inject";
-import { type GuestHttpCancel, type GuestHttpEvent, type GuestHttpRequest, header, type PageToWorker, type WsOpen } from "../lib/protocol";
+import { type GuestHttpCancel, type GuestHttpEvent, type GuestHttpRequest, header, type PageToWorker, type ShimMessage, type WsOpen } from "../lib/protocol";
 import { browserResponseHeaders, forwardedRequestHeaders, sameOriginHeaders } from "../lib/proxy-headers";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -23,7 +24,7 @@ self.addEventListener("message", (event) => {
 
 async function openWebSocket(open: WsOpen, port: MessagePort) {
   const host = await hostClient();
-  if (!host) return port.postMessage({ type: "close", code: 1006, error: true, reason: "the machine is not running" });
+  if (!host) return port.postMessage({ type: "close", code: 1006, error: true, reason: "the machine is not running" } satisfies ShimMessage);
   host.postMessage(open, [port]);
 }
 
@@ -38,7 +39,7 @@ self.addEventListener("fetch", (event) => {
 
 // A rejected respondWith shows the browser's own network error page, which explains nothing.
 const failed = (req: Request) => (err: unknown) => {
-  const message = `Demoer's service worker could not relay this request: ${err instanceof Error ? err.message : err}`;
+  const message = `Demoer's service worker could not relay this request: ${errorMessage(err)}`;
   if (req.mode !== "navigate") return new Response(message, { status: 502, headers: { "content-type": "text/plain" } });
   return page(502, "The request failed", `<p>${escape(message)}</p><p>Reload the page to try again.</p>`);
 };

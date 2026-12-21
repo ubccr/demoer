@@ -1,5 +1,11 @@
-import { useSyncExternalStore } from "react";
 import type { DemoContent } from "./demo-schema";
+import { createStore } from "./store";
+
+declare global {
+  interface WindowEventMap {
+    "demoer:content": CustomEvent<DemoContent>;
+  }
+}
 
 function read(): DemoContent {
   const text = document.getElementById("demoer-content")?.textContent;
@@ -7,24 +13,12 @@ function read(): DemoContent {
   return JSON.parse(text);
 }
 
-let current = read();
-const listeners = new Set<() => void>();
+const content = createStore(read());
 
 // demoer serve sends this when a page changes, so the guide updates without restarting the machine.
-addEventListener("demoer:content", (event) => {
-  current = (event as CustomEvent<DemoContent>).detail;
-  for (const listener of listeners) listener();
-});
+window.addEventListener("demoer:content", (event) => content.set(event.detail));
 
 /** The demo as the page loaded it; its name and config never change without a reload. */
-export const initialContent = current;
+export const initialContent = content.get();
 
-export function useContent() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
-}
+export const useContent = content.use;

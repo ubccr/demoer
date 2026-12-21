@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from "react";
 import type { createKernel } from "unkernel/web";
 import { config, demoName } from "./config";
+import { errorMessage } from "./error-message";
 import { connectServiceWorker, hasStaleWorker, resetServiceWorker, waitForApp } from "./proxy";
+import { createStore } from "./store";
 
 export type Kernel = Awaited<ReturnType<typeof createKernel>>;
 
@@ -9,9 +10,9 @@ export type Kernel = Awaited<ReturnType<typeof createKernel>>;
 const unkernel = () => import("unkernel/web");
 export type Phase = "off" | "busy" | "on" | "fault";
 /** "unreachable" means the page has no service worker to carry the app's requests. */
-export type AppState = "waiting" | "ready" | "unreachable";
+type AppState = "waiting" | "ready" | "unreachable";
 
-export interface Machine {
+interface Machine {
   phase: Phase;
   status: string;
   vm?: Kernel;
@@ -26,23 +27,10 @@ export interface Machine {
 const DISK_STORE = `demoer-disk-${demoName}`;
 const image = (name: string) => new URL(`/_demoer/images/${name}`, location.href).href;
 
-let machine: Machine = { phase: "off", status: "", app: "waiting" };
-const listeners = new Set<() => void>();
+const machine = createStore<Machine>({ phase: "off", status: "", app: "waiting" });
+const update = (next: Partial<Machine>) => machine.set({ ...machine.get(), ...next });
 
-function update(next: Partial<Machine>) {
-  machine = { ...machine, ...next };
-  for (const listener of listeners) listener();
-}
-
-export function useMachine() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => machine,
-  );
-}
+export const useMachine = machine.use;
 
 export async function start() {
   const started = performance.now();
@@ -93,12 +81,12 @@ export async function start() {
     await waitForApp(vm, config.app.port, config.app.path, (waited, error) => update({ appWait: { waited, error } }));
     update({ status: `Ready in ${seconds()} (kernel ${kernelUp})`, app: "ready", appWait: undefined });
   } catch (err) {
-    update({ phase: "fault", status: `The machine failed to start: ${err instanceof Error ? err.message : err}` });
+    update({ phase: "fault", status: `The machine failed to start: ${errorMessage(err)}` });
   }
 }
 
 export async function reset() {
-  await machine.vm?.stop();
+  await machine.get().vm?.stop();
   await (await unkernel()).resetHttpDisk(DISK_STORE);
   location.reload();
 }

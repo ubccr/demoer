@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CliError } from "./errors";
+import { listFiles } from "./files";
 
 declare global {
   /** Set by the release build's entry point: for each bundle, a map from a file's path in it to where the binary holds the file. */
@@ -22,13 +23,5 @@ export function bundleFiles(bundle: Bundle): Map<string, string> {
   if (!fs.existsSync(dir)) {
     throw new CliError(bundle === "app" ? "The web app is not built: run bun run build:app in the demoer repository." : `${dir} is missing.`);
   }
-  return new Map(
-    fs
-      .readdirSync(dir, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => {
-        const file = path.join(entry.parentPath, entry.name);
-        return [path.relative(dir, file).split(path.sep).join("/"), file];
-      }),
-  );
+  return new Map(listFiles(dir).map((file) => [file, path.join(dir, file)]));
 }

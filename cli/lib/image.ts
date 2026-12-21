@@ -7,9 +7,8 @@ import { debianImage } from "./distro";
 import { CliError } from "./errors";
 import { loadKernel } from "./kernel";
 import { saveSources, snapshotSources } from "./sources";
-import { finish, outputSteps, type Step, step } from "./progress";
-
-const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
+import { finish, outputLog, type Step, step } from "./progress";
+import { mib, seconds } from "./text";
 
 /** Boots Debian with an empty data disk, runs the demo's image/setup.sh in it as root, and keeps the data disk as the demo's disk.img, replacing the old one only if setup.sh succeeds. */
 export async function buildImage(demo: string, { debug = false } = {}) {
@@ -38,18 +37,18 @@ export async function buildImage(demo: string, { debug = false } = {}) {
     // Pipes rather than a terminal: programs that see a terminal ask it for its colors and cursor position, and those replies would land in the build log as text.
     const setup = await vm.spawn("sudo", ["sh", "-c", "exec sh /mnt/src/setup.sh 2>&1"], { pty: false });
     await setup.stdin.close();
-    const output = outputSteps("Running setup.sh");
+    const output = outputLog("Running setup.sh");
     await Promise.all([setup.stdout.pipeTo(new WritableStream({ write: output.write })).catch(() => {}), setup.stderr.cancel().catch(() => {})]);
     const ended = await setup.ended;
     if (ended.type !== "exit" || ended.code !== 0) {
-      output.fail();
+      output.fail("setup.sh failed");
       const failed = `${shown(paths.setup)} failed after ${seconds(started)}: ${ended.type === "exit" ? `exit code ${ended.code}` : JSON.stringify(ended)}`;
       if (!debug) throw new CliError(`${failed}. The previous image, if any, is unchanged; rerun with --debug for a shell in the build machine.`);
       console.error(`\n${failed}.\nA root shell in the build machine, in /mnt/src. Exit it to discard this build.\n`);
       await attach(await vm.spawn("bash", ["-l"], { user: "root", cwd: "/mnt/src", cols: process.stdout.columns, rows: process.stdout.rows }));
       throw new CliError("Build discarded; the previous image, if any, is unchanged.");
     }
-    output.done("setup.sh done");
+    output.done("Ran setup.sh");
 
     active = step("Saving the disk");
     await vm.sync();
@@ -66,5 +65,5 @@ export async function buildImage(demo: string, { debug = false } = {}) {
 
   const { size, blocks } = statSync(paths.disk);
   active.done("Saved the disk");
-  finish(`Built ${shown(paths.disk)} in ${seconds(started)}: ${(size / 2 ** 30).toFixed(0)} GiB sparse, ${((blocks * 512) / 2 ** 20).toFixed(0)} MiB used`);
+  finish(`Built ${shown(paths.disk)} in ${seconds(started)}: ${(size / 2 ** 30).toFixed(0)} GiB sparse, ${mib(blocks * 512)} MiB used`);
 }

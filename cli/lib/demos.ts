@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AppSchema, type DemoConfig, DemoSchema, TerminalSchema } from "../../src/lib/demo-schema";
+import { errorMessage } from "../../src/lib/error-message";
 import { CliError } from "./errors";
 
 /** The nearest folder, from start up, that holds a demos/ folder; DEMOER_ROOT overrides the search, as the tests do. */
@@ -46,25 +47,31 @@ export function listDemos() {
     .sort();
 }
 
+export function requireDemos() {
+  const demos = listDemos();
+  if (!demos.length) throw new CliError("demos/ has no demo yet: create one with demoer add <name>.");
+  return demos;
+}
+
 /** The demo a command acts on: the one named, or the only one when demos/ holds a single demo. */
 export function resolveDemo(name: string | undefined) {
-  const demos = listDemos();
+  const demos = requireDemos();
   if (name === undefined) {
     if (demos.length === 1) return demos[0];
-    throw new CliError(demos.length ? `Name the demo, one of: ${demos.join(", ")}.` : "demos/ has no demo yet: create one with demoer add <name>.");
+    throw new CliError(`Name the demo, one of: ${demos.join(", ")}.`);
   }
-  if (!demos.includes(name)) throw new CliError(`There is no demos/${name}/demo.json. The demos are: ${demos.join(", ") || "none"}.`);
+  if (!demos.includes(name)) throw new CliError(`There is no demos/${name}/demo.json. The demos are: ${demos.join(", ")}.`);
   return name;
 }
 
-export type ConfigResult = { ok: true; config: DemoConfig } | { ok: false; problems: { message: string; key?: string }[] };
+export type ConfigResult = { ok: true; config: DemoConfig } | { ok: false; problems: { message: string; path?: (string | number)[] }[] };
 
 export function parseConfig(text: string): ConfigResult {
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch (err) {
-    return { ok: false, problems: [{ message: `not valid JSON: ${(err as Error).message}` }] };
+    return { ok: false, problems: [{ message: `not valid JSON: ${errorMessage(err)}` }] };
   }
   const result = DemoSchema.safeParse(json);
   if (result.success) return { ok: true, config: result.data };
@@ -72,10 +79,9 @@ export function parseConfig(text: string): ConfigResult {
     ok: false,
     problems: result.error.issues.map((issue) => {
       const unknown = issue.code === "unrecognized_keys" ? issue.keys[0] : undefined;
-      const at = unknown === undefined ? issue.path : [...issue.path, unknown];
+      const at = (unknown === undefined ? issue.path : [...issue.path, unknown]).filter((key) => typeof key !== "symbol");
       const known = unknown && KNOWN_KEYS.find((k) => k.toLowerCase() === unknown.toLowerCase());
-      const message = `${at.length ? `${at.join(".")}: ` : ""}${issue.message}${known ? ` (did you mean "${known}"?)` : ""}`;
-      return { message, key: at.findLast((p): p is string => typeof p === "string") };
+      return { message: `${at.length ? `${at.join(".")}: ` : ""}${issue.message}${known ? ` (did you mean "${known}"?)` : ""}`, path: at };
     }),
   };
 }

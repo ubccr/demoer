@@ -9,7 +9,7 @@ const STORAGE_KEY = `demoer-layout-${demoName}`;
 
 const tab = (id: string, title: string, data: View): TabNode<View> => ({ id, title, data, disableClose: true });
 
-export const tabs: TabNode<View>[] = [
+const tabs: TabNode<View>[] = [
   tab("guide", "Guide", { kind: "guide" }),
   ...config.terminals.map((t, index) => tab(`terminal-${index}`, t.title, { kind: "terminal", index })),
   ...(config.app ? [tab("app", config.app.title, { kind: "app" })] : []),

@@ -5,6 +5,7 @@ import { styleText } from "node:util";
 import { demoPaths, listDemos, parseConfig, projectRoot } from "../lib/demos";
 import { readPageFiles } from "../lib/pages";
 import { imageState } from "../lib/sources";
+import { count, mib } from "../lib/text";
 
 type Image =
   | { state: "built"; builtAt: string; usedMiB: number }
@@ -31,7 +32,7 @@ function summarize(name: string): DemoSummary {
   if (state.state === "stale") image = { state: "stale", file: path.relative(paths.dir, state.file), change: state.change };
   else if (state.state === "built") {
     const disk = fs.statSync(paths.disk);
-    image = { state: "built", builtAt: disk.mtime.toISOString(), usedMiB: Math.round((disk.blocks * 512) / 2 ** 20) };
+    image = { state: "built", builtAt: disk.mtime.toISOString(), usedMiB: mib(disk.blocks * 512) };
   }
   return {
     name,
@@ -73,7 +74,7 @@ export const list = new Command("list")
     const dir = path.join(path.relative(process.cwd(), projectRoot()) || ".", "demos");
     if (!demos.length) return console.log(`No demos in ${dir}/ yet: create one with demoer add <name>.`);
 
-    console.log(styleText("bold", `${demos.length} ${demos.length === 1 ? "demo" : "demos"} in ${dir}/`) + "\n");
+    console.log(styleText("bold", `${count(demos.length, "demo")} in ${dir}/`) + "\n");
     const header = ["NAME", "TITLE", "PAGES", "APP"];
     const rows = demos.map((demo) => [demo.name, demo.title ?? "demo.json has errors", String(demo.pages), demo.app ? `${demo.app.title} :${demo.app.port}` : "-"]);
     const widths = header.map((title, i) => Math.max(title.length, ...rows.map((row) => row[i].length)));

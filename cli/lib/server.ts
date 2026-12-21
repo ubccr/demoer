@@ -1,6 +1,8 @@
+import type { BunRequest } from "bun";
 import fs from "node:fs";
 import path from "node:path";
-import { escapeHtml, readContent, renderIndex } from "./content";
+import { errorMessage } from "../../src/lib/error-message";
+import { readContent, renderIndex } from "./content";
 import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
 import { bundleFiles } from "./embedded";
@@ -19,7 +21,7 @@ function decodePath(pathname: string) {
 }
 
 /** Serves a file the way the nginx config does: an ETag from its modification time and size, which the machine's saved changes are tied to, and no caching without revalidation. */
-export function fileResponse(req: Request, file: string) {
+function fileResponse(req: Request, file: string) {
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile()) return notFound();
   const etag = `"${Math.floor(stat.mtimeMs / 1000).toString(16)}-${stat.size.toString(16)}"`;
@@ -40,7 +42,7 @@ const LIVE_SCRIPT = `<script>
 </script>`;
 
 const errorPage = (message: string) =>
-  `<!doctype html><meta charset="utf-8"><title>The demo has errors</title><body style="font: 14px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 10vh auto; padding: 0 1.5rem"><h1>The demo has errors</h1><pre style="white-space: pre-wrap">${escapeHtml(message)}</pre><p>This page reloads when they are fixed.</p>${LIVE_SCRIPT}`;
+  `<!doctype html><meta charset="utf-8"><title>The demo has errors</title><body style="font: 14px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 10vh auto; padding: 0 1.5rem"><h1>The demo has errors</h1><pre style="white-space: pre-wrap">${Bun.escapeHTML(message)}</pre><p>This page reloads when they are fixed.</p>${LIVE_SCRIPT}`;
 
 export type DemoRoutes = ReturnType<typeof demoRoutes>;
 
@@ -72,7 +74,7 @@ export function demoRoutes(demo: string) {
     try {
       content = readContent(demo);
     } catch (err) {
-      return console.error(`${(err as Error).message}\nThe page updates once this is fixed.`);
+      return console.error(`${errorMessage(err)}\nThe page updates once this is fixed.`);
     }
     if (reload) {
       console.log(`${files.includes(".demoer") ? "The disk image" : "demo.json"} changed: reloading the page.`);
@@ -99,13 +101,12 @@ export function demoRoutes(demo: string) {
       try {
         return { ok: true, html: renderIndex(appIndex, readContent(demo), LIVE_SCRIPT) };
       } catch (err) {
-        return { ok: false, html: errorPage((err as Error).message) };
+        return { ok: false, html: errorPage(errorMessage(err)) };
       }
     },
 
-    async handle(req: Request): Promise<Response | undefined> {
-      const { pathname } = new URL(req.url);
-      if (pathname === "/_demoer/live") {
+    routes: {
+      "/_demoer/live"() {
         let self: ReadableStreamDefaultController<string>;
         const stream = new ReadableStream<string>({
           start(controller) {
@@ -116,17 +117,15 @@ export function demoRoutes(demo: string) {
           cancel: () => void clients.delete(self),
         });
         return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
-      }
-      if (pathname.startsWith("/_demoer/content/")) {
-        const name = decodePath(pathname.slice("/_demoer/content/".length));
-        return name !== undefined && isPageAsset(name) ? fileResponse(req, path.join(paths.pages, name)) : notFound();
-      }
-      if (pathname === "/_demoer/images/debian.erofs") return fileResponse(req, await debianImage());
-      if (pathname === `/_demoer/images/${demo}/disk.img`) {
+      },
+      "/_demoer/content/:name": (req: BunRequest<"/_demoer/content/:name">) =>
+        isPageAsset(req.params.name) ? fileResponse(req, path.join(paths.pages, req.params.name)) : notFound(),
+      "/_demoer/images/debian.erofs": async (req: Request) => fileResponse(req, await debianImage()),
+      "/_demoer/images/:demo/disk.img"(req: BunRequest<"/_demoer/images/:demo/disk.img">) {
+        if (req.params.demo !== demo) return notFound();
         if (!fs.existsSync(paths.disk)) console.error(`The page asked for the disk image, but ${shown(paths.disk)} is not built: run demoer image ${demo}.`);
         return fileResponse(req, paths.disk);
-      }
-      return undefined;
+      },
     },
 
     close() {
@@ -140,26 +139,25 @@ export function demoRoutes(demo: string) {
 type Listen = { port: number; hostname: string };
 
 /** Serves a demo's routes alone, for Vite to forward them to while the app is developed. */
-export function serveRoutes(routes: DemoRoutes, listen: Listen) {
-  return Bun.serve({ ...listen, idleTimeout: 0, fetch: async (req) => (await routes.handle(req)) ?? notFound() });
+export function serveRoutes(live: DemoRoutes, listen: Listen) {
+  return Bun.serve({ ...listen, idleTimeout: 0, routes: live.routes, fetch: notFound });
 }
 
 /** The prebuilt app's files, with the demo's routes in front of them. */
 export function serveDemo(demo: string, listen: Listen) {
   const app = bundleFiles("app");
-  const routes = demoRoutes(demo);
+  const live = demoRoutes(demo);
+  const page = () => {
+    const { ok, html } = live.page(fs.readFileSync(app.get("_demoer/index.html")!, "utf8"));
+    return new Response(html, { status: ok ? 200 : 500, headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache" } });
+  };
   return Bun.serve({
     ...listen,
     // Open pages hold /_demoer/live for as long as they stay open.
     idleTimeout: 0,
-    async fetch(req) {
+    routes: { ...live.routes, "/_demoer/": page, "/_demoer/index.html": page },
+    fetch(req) {
       const { pathname } = new URL(req.url);
-      if (pathname === "/_demoer/" || pathname === "/_demoer/index.html") {
-        const { ok, html } = routes.page(fs.readFileSync(app.get("_demoer/index.html")!, "utf8"));
-        return new Response(html, { status: ok ? 200 : 500, headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache" } });
-      }
-      const answer = await routes.handle(req);
-      if (answer) return answer;
       const file = app.get(pathname.slice(1)) ?? (pathname.startsWith("/_demoer/") ? undefined : app.get("index.html"));
       return file ? fileResponse(req, file) : notFound();
     },

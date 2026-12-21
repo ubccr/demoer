@@ -1,5 +1,5 @@
-import { log, progress, S_BAR, S_STEP_CANCEL, S_STEP_ERROR, S_STEP_SUBMIT, spinner, unicode } from "@clack/prompts";
-import { styleText } from "node:util";
+import { log, progress, spinner, taskLog } from "@clack/prompts";
+import { mib } from "./text";
 
 // clack draws with cursor movements even into a pipe, which leaves escape codes in CI logs, so off a terminal these print plain lines.
 const live = process.stdout.isTTY === true && process.env.CI !== "true";
@@ -7,8 +7,18 @@ const live = process.stdout.isTTY === true && process.env.CI !== "true";
 // clack catches Ctrl-C to draw its cancel message, which would otherwise leave the command running.
 const onCancel = () => process.exit(130);
 
+/** Text without what changes how many rows it takes on screen other than its new lines: escape codes, tabs and control characters. */
+const plain = (text: string) => Bun.stripANSI(text).replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
+
+/** Text cut to one row of the terminal, less room columns for what is drawn beside it. */
+function fit(text: string, room = 12) {
+  const columns = (process.stdout.columns || 80) - room;
+  const line = plain(text).replaceAll("\n", " ");
+  // One column short, since sliceAnsi keeps a wide character that starts in the last column it is given.
+  return Bun.stringWidth(line) <= columns ? line : Bun.sliceAnsi(line, 0, columns - 1, "…");
+}
+
 export interface Step {
-  message(text: string): void;
   done(text: string): void;
   fail(text: string): void;
 }
@@ -17,137 +27,32 @@ export interface Step {
 export function step(text: string): Step {
   if (!live) {
     console.log(text);
-    return { message() {}, done: (t) => console.log(t), fail: (t) => console.error(t) };
+    return { done: (t) => console.log(t), fail: (t) => console.error(t) };
   }
   const s = spinner({ indicator: "timer", onCancel });
   s.start(fit(text));
-  return { message: (t) => s.message(fit(t)), done: (t) => s.stop(fit(t)), fail: (t) => s.error(t) };
+  return { done: (t) => s.stop(fit(t)), fail: (t) => s.error(t) };
 }
 
-interface LogStep extends Step {
-  /** Adds a line to the window of output under the spinner. */
-  line(text: string): void;
-}
-
-const FRAMES = unicode ? ["◒", "◐", "◓", "◑"] : ["•", "o", "O", "0"];
-const timer = (since: number) => {
-  const s = Math.floor((performance.now() - since) / 1000);
-  return s >= 60 ? `[${Math.floor(s / 60)}m ${s % 60}s]` : `[${s}s]`;
-};
-
-/** Cuts text to a number of terminal columns, after taking out control characters, so each line drawn takes exactly one row. */
-function clip(text: string, columns: number) {
-  const clean = text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\t/g, "  ").replace(/[\x00-\x1f\x7f]/g, "");
-  if (Bun.stringWidth(clean) <= columns) return clean;
-  let out = "";
-  for (const char of clean) {
-    if (Bun.stringWidth(`${out}${char}…`) > columns) break;
-    out += char;
+/** A step that shows a program's output: on a terminal its last few lines under the title, replaced by one line when it ends well and by the whole output when it fails; elsewhere every line as it comes. */
+export function outputLog(title: string): Step & { write(bytes: Uint8Array): void } {
+  if (!live) {
+    console.log(title);
+    return { write: (bytes) => void process.stdout.write(bytes), done: (t) => console.log(t), fail: (t) => console.error(t) };
   }
-  return `${out}…`;
-}
-
-/** Text cut to the terminal's width, less room columns for what is drawn beside it. */
-const fit = (text: string, room = 12) => clip(text, (process.stdout.columns || 80) - room);
-
-/** A spinner like step's, with the last few lines of output in a window under it, which collapses when the step ends; for a terminal only. */
-function logStep(title: string, limit = 5): LogStep {
-  const out = process.stdout;
-  const bar = styleText("gray", S_BAR);
-  const started = performance.now();
-  const tail: string[] = [];
-  let text = title;
-  let frame = 0;
-  let drawn = 0;
-
-  const erase = () => {
-    if (drawn) out.write(`\x1b[${drawn}F\x1b[J`);
-    drawn = 0;
-  };
-  const draw = () => {
-    const columns = out.columns || 80;
-    erase();
-    const lines = [`${styleText("magenta", FRAMES[frame++ % FRAMES.length])}  ${clip(`${text} ${timer(started)}`, columns - 3)}`, ...tail.map((l) => `${bar}  ${styleText("dim", clip(l, columns - 3))}`)];
-    out.write(`${lines.join("\n")}\n`);
-    drawn = lines.length;
-  };
-  const end = (symbol: string, final: string) => {
-    clearInterval(interval);
-    process.off("SIGINT", cancel);
-    process.off("exit", showCursor);
-    erase();
-    out.write(`${symbol}  ${clip(`${final} ${timer(started)}`, (out.columns || 80) - 3)}\n\x1b[?25h`);
-  };
-  // The cursor is hidden while the window redraws, and would stay hidden if the command ended in the middle of a step.
-  const showCursor = () => out.write("\x1b[?25h");
-  const cancel = () => {
-    end(styleText("red", S_STEP_CANCEL), "Canceled");
-    process.exit(130);
-  };
-
-  out.write(`${bar}\n\x1b[?25l`);
-  process.on("SIGINT", cancel);
-  process.on("exit", showCursor);
-  draw();
-  const interval = setInterval(draw, 80);
-  return {
-    message: (t) => void (text = t),
-    line(t) {
-      if (!t.trim()) return;
-      tail.push(t);
-      if (tail.length > limit) tail.shift();
-    },
-    done: (t) => end(styleText("green", S_STEP_SUBMIT), t),
-    fail: (t) => end(styleText("red", S_STEP_ERROR), t),
-  };
-}
-
-/** Shows a program's output as steps, each begun by a line starting with "==> ": on a terminal a spinner per step with its last lines under it, and the whole output again if it fails; elsewhere every line, with the elapsed time before each step. */
-export function outputSteps(first: string) {
-  const started = performance.now();
   const decoder = new TextDecoder();
-  const lines: string[] = [];
-  let partial = "";
-  let name = first;
-  let current = live ? logStep(first) : undefined;
-  if (!current) console.log(first);
-
-  const line = (text: string) => {
-    lines.push(text);
-    const marker = text.startsWith("==> ") ? text.slice(4) : undefined;
-    if (!current) console.log(marker ? `[${((performance.now() - started) / 1000).toFixed(1)}s] ${text}` : text);
-    else if (marker === undefined) current.line(text);
-    // The first spinner, which stood for the time before the program named a step, becomes that step.
-    else if (lines.length === 1) current.message(marker);
-    else {
-      current.done(name);
-      current = logStep(marker);
-    }
-    if (marker) name = marker;
-  };
-  const flush = () => {
-    if (partial) line(partial);
-    partial = "";
-  };
-
+  const task = taskLog({ title, limit: 5, retainLog: true });
+  let newline = "";
   return {
-    write(bytes: Uint8Array) {
-      const pieces = (partial + decoder.decode(bytes, { stream: true })).split("\n");
-      partial = pieces.pop() ?? "";
-      for (const piece of pieces) line(piece.replace(/\r$/, ""));
+    write(bytes) {
+      // taskLog works out how many rows to redraw from the length of each line, which escape codes and control characters would throw off.
+      const text = newline + plain(decoder.decode(bytes, { stream: true }));
+      // A closing new line waits for the output after it, or the last of the lines shown would always be an empty one.
+      newline = text.endsWith("\n") ? "\n" : "";
+      task.message(text.slice(0, text.length - newline.length), { raw: true });
     },
-    /** Ends the last step; summary is the line printed in its place when the output was not on a terminal. */
-    done(summary: string) {
-      flush();
-      if (current) current.done(name);
-      else console.log(summary);
-    },
-    fail() {
-      flush();
-      if (!current) return console.error(`${name} failed`);
-      current.fail(`${name} failed`);
-      showOutput(lines);
-    },
+    done: (t) => task.success(t),
+    fail: (t) => task.error(t),
   };
 }
 
@@ -159,7 +64,6 @@ export function finish(text: string) {
 
 /** A progress bar over a number of bytes, shown in MiB. */
 export function bytes(text: string, total: number) {
-  const mib = (n: number) => Math.round(n / 2 ** 20);
   if (!live) {
     console.log(`${text} (${mib(total)} MiB)`);
     return { update() {}, done: (t: string) => console.log(t), fail: (t: string) => console.error(t) };
@@ -177,11 +81,4 @@ export function bytes(text: string, total: number) {
     done: (t: string) => bar.stop(fit(t)),
     fail: (t: string) => bar.error(t),
   };
-}
-
-/** Prints lines a command wrote, as a block under the step they belong to. */
-export function showOutput(lines: string[]) {
-  if (!lines.length) return;
-  if (live) log.message(lines.join("\n"), { spacing: 0 });
-  else for (const line of lines) console.log(line);
 }

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 
 export interface PageFiles {
   /** Page number to file name, for files named like 3.md. */
@@ -24,8 +23,6 @@ export function contiguousCount({ numbered }: PageFiles) {
   for (let n = 1; n <= numbered.size; n++) if (!numbered.has(n)) return undefined;
   return numbered.size;
 }
-
-export const pagePath = (dir: string, page: number) => path.join(dir, `${page}.md`);
 
 /** Whether a file directly in pages/ is published at /_demoer/content/<name>: anything but the pages themselves. */
 export const isPageAsset = (name: string) => !name.includes("/") && !name.startsWith(".") && !name.endsWith(".md");

@@ -9,8 +9,8 @@ export const add = new Command("add")
   .argument("<name>", "the new demo's folder in demos/: lowercase letters, digits and hyphens")
   .option("--from <template|demo>", `a template (${TEMPLATES.join(" or ")}) or one of the project's demos`, "nginx")
   .option("--title <text>", "shown in the header and the browser tab (default: the name, capitalized)")
-  .action((name, opts) => {
-    const dir = path.relative(process.cwd(), addDemo(name, opts)) || ".";
+  .action(async (name, opts) => {
+    const dir = path.relative(process.cwd(), await addDemo(name, opts)) || ".";
     console.log(`Created ${dir} from ${opts.from}. Next:
   1. Edit ${path.join(dir, "demo.json")}, the pages in ${path.join(dir, "pages")}/, and ${path.join(dir, "image/setup.sh")}.
   2. demoer image ${name}    builds the machine's disk

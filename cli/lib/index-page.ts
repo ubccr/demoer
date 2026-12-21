@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import { MACHINE_NEEDS } from "../../src/lib/support";
-import { escapeHtml } from "./content";
 import { indexMarkdown, listDemos, readConfig } from "./demos";
 import { findTitle } from "./markdown";
 
@@ -11,8 +10,8 @@ export function renderIndexPage(urlTemplate?: string) {
   const items = listDemos().map((name) => {
     const { title, description } = readConfig(name);
     // The page's host is only known in the browser, where the script at the end of the page turns data-demo into a link.
-    const target = urlTemplate ? `href="${escapeHtml(urlTemplate.replaceAll("{name}", name))}"` : `data-demo="${escapeHtml(name)}"`;
-    return `<li><a ${target}><span class="title">${escapeHtml(title)}</span>${description ? `<span class="description">${escapeHtml(description)}</span>` : ""}</a></li>`;
+    const target = urlTemplate ? `href="${Bun.escapeHTML(urlTemplate.replaceAll("{name}", name))}"` : `data-demo="${Bun.escapeHTML(name)}"`;
+    return `<li><a ${target}><span class="title">${Bun.escapeHTML(title)}</span>${description ? `<span class="description">${Bun.escapeHTML(description)}</span>` : ""}</a></li>`;
   });
 
   return `<!doctype html>
@@ -21,7 +20,7 @@ export function renderIndexPage(urlTemplate?: string) {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>${escapeHtml(findTitle(markdown) ?? "Demos")}</title>
+    <title>${Bun.escapeHTML(findTitle(markdown) ?? "Demos")}</title>
     <style>
       :root { --bg: #fff; --fg: #0a0a0a; --muted: #737373; --border: #e5e5e5; --hover: #f5f5f5; --warn-bg: #fffbeb; --warn-border: #fcd34d; }
       @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; --muted: #a3a3a3; --border: #ffffff1a; --hover: #ffffff0d; --warn-bg: #451a031a; --warn-border: #b4530980; } }

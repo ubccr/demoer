@@ -1,9 +1,9 @@
 import { Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { demoPaths, listDemos, projectRoot, resolveDemo, shown } from "../lib/demos";
+import { demoPaths, projectRoot, requireDemos, resolveDemo, shown } from "../lib/demos";
 import { CliError } from "../lib/errors";
-import { count } from "../lib/text";
+import { count, seconds } from "../lib/text";
 
 const DEMO = "the demo, optional when demos/ holds only one";
 const NGINX_CONFIG = "https://github.com/ubccr/demoer/blob/main/deploy/nginx.conf";
@@ -49,15 +49,14 @@ export const build = new Command("build")
   .option("--no-check", "build even when demoer check finds errors")
   .action(async (name, { all, url, check }) => {
     if (all && name !== undefined) throw new CliError(`--all and --url build every demo: leave out ${name}.`);
-    const demos = all ? listDemos() : [resolveDemo(name)];
-    if (!demos.length) throw new CliError("demos/ has no demo yet: create one with demoer add <name>.");
+    const demos = all ? requireDemos() : [resolveDemo(name)];
     const [{ requireNoErrors }, { buildSite }, { renderIndexPage }, { finish }] = await Promise.all([import("../lib/check"), import("../lib/build"), import("../lib/index-page"), import("../lib/progress")]);
     if (check) requireNoErrors(demos, { index: all });
     const started = performance.now();
     for (const demo of demos) await buildSite(demo);
     if (all) writeFileSync(path.join(projectRoot(), "dist/index.html"), renderIndexPage(url));
     const built = all ? `${count(demos.length, "demo")} and dist/index.html` : `dist/${demos[0]}/`;
-    finish(`Built ${built} in ${((performance.now() - started) / 1000).toFixed(1)}s. Copy dist/ with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);
+    finish(`Built ${built} in ${seconds(started)}. Copy dist/ with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);
   });
 
 export const preview = new Command("preview")

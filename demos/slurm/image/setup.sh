@@ -1,6 +1,5 @@
 #!/bin/sh
 # demoer image runs this as root in a Debian machine, with the demo's image/ folder mounted read-only at /mnt/src.
-# Each line starting with "==> " begins a step that demoer image shows with its own spinner.
 set -eu
 
 src=/mnt/src

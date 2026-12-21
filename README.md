@@ -110,20 +110,11 @@ Pages are Markdown files numbered from `1.md`. Each page's first `#` heading is 
 
 Code blocks tagged `bash`, `sh`, `shell` or `zsh` get a **Run** button, which types the block into the terminal the visitor used last, or the first one. Write `norun` after the language (` ```bash norun `) for a block that shouldn't be run, and tag output `console` or `text`.
 
-To insert or reorder pages without renumbering by hand:
-
-```sh
-demoer page add hello "Title" --at 3   # insert a new page 3
-demoer page move hello 5 2             # move page 5 to position 2
-```
-
-Both rename the files after the change and update every `#N` link to them, reference definitions included.
-
 ### `image/setup.sh`
 
 `demoer image` boots unkernel's Debian 13 (arm64) machine with an empty disk, mounts the demo's `image/` folder read-only at `/mnt/src`, and runs `setup.sh` there as root. The network is on during the build, so `apt-get install` works. The resulting disk is kept in `.demoer/images/<name>/disk.img`.
 
-Lines that `setup.sh` prints starting with `==> ` mark its steps. In a terminal, each step gets a spinner with its time and its last few lines of output, and the full output is printed only if the build fails. Elsewhere, as in CI, every line is printed, with the elapsed time before each step. A failed build leaves the previous disk unchanged, and `--debug` opens a root shell in the build machine at the point of failure.
+In a terminal, `demoer image` shows the last few lines of `setup.sh`'s output while it runs, and the full output only if the build fails. Elsewhere, as in CI, every line is printed as it comes. A failed build leaves the previous disk unchanged, and `--debug` opens a root shell in the build machine at the point of failure.
 
 Things to know when writing it:
 
@@ -133,7 +124,7 @@ Things to know when writing it:
 - The kernel has no IPv6. Remove `listen [::]` lines and similar settings from configuration.
 - The visitor's user is `user`, with passwordless `sudo`.
 
-To check an image without a browser, `demoer shell <name>` boots it in your terminal with a login shell as `user`, as visitors get, and throws changes away on exit (press Ctrl-] to quit at once). `--mount` adds the `image/` folder at `/mnt/src`, so you can try `setup.sh` a line at a time, and `--forward 8080:80` opens the app at http://localhost:8080/.
+To check an image without a browser, `demoer shell <name>` boots it in your terminal with a login shell as `user`, as visitors get, and throws changes away on exit (press Ctrl-] to quit at once). `--mount` adds the `image/` folder at `/mnt/src`, so you can try `setup.sh` a line at a time.
 
 ## Commands
 
@@ -144,9 +135,8 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
 | `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image was built from the current `image/` files. Files are compared by content, so a fresh clone's new file times don't count as changes. Checks every demo, and `demos/index.md`, when the name is left out. |
 | `ls [--json]` | Lists each demo with its title, page count, app and disk image: when it was built and its size, or what to run when it is missing or out of date. `list` works too, and `--json` prints the same for scripts. |
-| `page add [name] <title> [--at <n>]`<br>`page move [name] <from> <to>` | Inserts or reorders pages, renumbering files and links. |
 | `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
-| `shell <name> [--mount] [--forward <host:guest>]` | Boots the built disk in your terminal. |
+| `shell <name> [--mount]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
 | `build <name> [--no-check]`<br>`build --all [--url <template>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). |
 | `preview <name> [--port <n>]`<br>`preview --all` | Serves `dist/<name>/` at http://localhost:4173/. `--all` serves the index page there, and each demo at `http://<name>.localhost:4173/`. |
@@ -166,7 +156,7 @@ Each `dist/<name>/` folder is static and works on any web server that:
 
 No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` does.
 
-The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/` when it can, and otherwise copies it keeping its holes and modification time, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. Copy it with a tool that keeps holes and file times too:
+The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. That needs `.demoer/` and `dist/` on one file system, as they are in a project folder. Copy the image with a tool that keeps holes and file times:
 
 ```sh
 rsync -aS dist/ server:/srv/demos/

@@ -1,5 +1,6 @@
 import { concat } from "./bytes";
 import type { AppCookies } from "./cookies";
+import { errorMessage } from "./error-message";
 import { headEnd, parseHead } from "./guest-http";
 import type { Kernel } from "./machine";
 import { type Header, header, type ShimMessage, type WsOpen } from "./protocol";
@@ -99,16 +100,12 @@ export function encodeHandshake(port: number, { path, protocols, cookie }: { pat
   return encoder.encode(`${head}\r\n`);
 }
 
-/** Carries one page WebSocket (the far end of port is public/_demoer/ws-shim.js) to a server in the guest, acting as the WebSocket client. */
+/** Carries one page WebSocket (the far end of port is src/ws-shim.ts) to a server in the guest, acting as the WebSocket client. */
 export async function guestWebSocket(vm: Kernel, guestPort: number, open: WsOpen, port: MessagePort, cookies: AppCookies) {
   const post = (msg: ShimMessage, transfer: Transferable[] = []) => port.postMessage(msg, transfer);
-  let sock;
-  try {
-    sock = await vm.connect(guestPort);
-  } catch (err) {
-    post({ type: "close", code: 1006, error: true, reason: err instanceof Error ? err.message : String(err) });
-    return;
-  }
+  const fail = (reason: string) => post({ type: "close", code: 1006, error: true, reason });
+  const sock = await vm.connect(guestPort).catch((err: unknown) => void fail(errorMessage(err)));
+  if (!sock) return;
   const writer = sock.writable.getWriter();
   const reader = sock.readable.getReader();
   const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
@@ -116,26 +113,23 @@ export async function guestWebSocket(vm: Kernel, guestPort: number, open: WsOpen
   await writer.write(encodeHandshake(guestPort, { ...open, cookie: cookies.header(pathname) }, key));
 
   let buf: Uint8Array = new Uint8Array(0);
-  let end;
+  let end = -1;
   while ((end = headEnd(buf)) < 0) {
     const { value, done } = await reader.read();
-    if (done) {
-      post({ type: "close", code: 1006, error: true, reason: "the guest closed the connection during the handshake" });
-      return;
-    }
+    if (done) return fail("the guest closed the connection during the handshake");
     buf = concat(buf, value);
   }
   let head: { status: number; statusText: string; headers: Header[] };
   try {
     head = parseHead(buf.subarray(0, end));
   } catch (err) {
-    post({ type: "close", code: 1006, error: true, reason: (err as Error).message });
+    fail(errorMessage(err));
     sock.close();
     return;
   }
   cookies.apply(head.headers, pathname);
   if (head.status !== 101) {
-    post({ type: "close", code: 1006, error: true, reason: `${head.status} ${head.statusText}` });
+    fail(`${head.status} ${head.statusText}`);
     sock.close();
     return;
   }

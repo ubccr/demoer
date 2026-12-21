@@ -1,4 +1,5 @@
 import { AppCookies } from "./cookies";
+import { errorMessage } from "./error-message";
 import { guestFetch } from "./guest-http";
 import { guestWebSocket } from "./guest-ws";
 import type { Kernel } from "./machine";
@@ -46,7 +47,7 @@ async function relay(vm: Kernel, port: number, request: GuestHttpRequest, reply:
       }
     }
   } catch (err) {
-    if (!abort.signal.aborted) post({ type: "error", message: `Request to port ${port} failed: ${err instanceof Error ? err.message : err}` });
+    if (!abort.signal.aborted) post({ type: "error", message: `Request to port ${port} failed: ${errorMessage(err)}` });
   } finally {
     reply.close();
   }
@@ -79,7 +80,7 @@ export async function waitForApp(vm: Kernel, port: number, path: string, onRetry
     try {
       for await (const event of guestFetch(vm, port, { method: "HEAD", path })) if (event.type === "head") return;
     } catch (err) {
-      onRetry(performance.now() - started, err instanceof Error ? err.message : String(err));
+      onRetry(performance.now() - started, errorMessage(err));
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }

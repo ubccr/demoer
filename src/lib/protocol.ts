@@ -1,4 +1,4 @@
-/** Messages between the service worker (src/sw/sw.ts), the demo page (src/lib/proxy.ts) and public/_demoer/ws-shim.js. */
+/** Messages between the service worker (src/sw/sw.ts), the demo page (src/lib/proxy.ts) and src/ws-shim.ts. */
 
 export type Header = [name: string, value: string];
 

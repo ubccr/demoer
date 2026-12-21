@@ -14,6 +14,13 @@ async function run(page: Page, command: string) {
   await page.keyboard.type(`${command}\n`);
 }
 
+/** Opens the Site tab and returns the app's frame, once nginx's page is in it. */
+async function openSite(page: Page) {
+  await page.getByRole("tab", { name: "Site" }).click();
+  await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Welcome to nginx", { timeout: 20_000 });
+  return page.frames().find((frame) => frame.parentFrame() === page.mainFrame())!;
+}
+
 /** Drags in small steps, since the dock only starts a drag once the pointer has moved a few pixels. */
 async function drag(page: Page, from: Locator, to: Locator) {
   const a = (await from.boundingBox())!;
@@ -32,8 +39,7 @@ test("runs commands in the shell", async ({ page }) => {
 
 test("shows the app in the Site tab and in a new tab", async ({ page, context }) => {
   await boot(page);
-  await page.getByRole("tab", { name: "Site" }).click();
-  await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Welcome to nginx", { timeout: 20_000 });
+  await openSite(page);
   await expect(page.getByRole("tab", { name: "Access log" })).toBeVisible();
 
   const [popup] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in new tab" }).click()]);
@@ -147,9 +153,7 @@ test("relays the app's headers, cookies, redirects and streamed bodies", async (
   await boot(page);
   await run(page, ECHO_SERVER);
   await expect(shell(page)).toContainText("reloaded-42", { timeout: 20_000 });
-  await page.getByRole("tab", { name: "Site" }).click();
-  await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Welcome to nginx", { timeout: 20_000 });
-  const site = page.frames().find((frame) => frame.parentFrame() === page.mainFrame())!;
+  const site = await openSite(page);
   const origin = new URL(page.url()).origin;
 
   await site.evaluate(() => fetch("/e2e/set").then((r) => r.text()));
@@ -176,4 +180,21 @@ test("relays the app's headers, cookies, redirects and streamed bodies", async (
   expect(streamed.first).toBe("first\n");
   expect(streamed.rest).toBe("second\n");
   expect(streamed.gap).toBeGreaterThan(1500);
+});
+
+test("carries the app's WebSockets to the machine", async ({ page }) => {
+  await boot(page);
+  const site = await openSite(page);
+
+  // nginx answers with its page instead of switching protocols, so the socket closes with the status the machine gave.
+  const refused = await site.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const socket = new WebSocket("/");
+        const events: string[] = [];
+        socket.onerror = () => events.push("error");
+        socket.onclose = ({ code, reason }) => resolve({ events, code, reason, url: socket.url });
+      }),
+  );
+  expect(refused).toEqual({ events: ["error"], code: 1006, reason: "200 OK", url: `${new URL(page.url()).origin.replace(/^http/, "ws")}/` });
 });

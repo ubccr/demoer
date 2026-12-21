@@ -40,21 +40,3 @@ export function findTitle(text: string) {
   });
   return title;
 }
-
-/** Rewrites the page number in each #N link and link definition to renumber(N). */
-export function renumberLinks(text: string, renumber: (page: number) => number) {
-  const edits: { at: number; page: string }[] = [];
-  visit(parse(text), (node) => {
-    if (node.type !== "link" && node.type !== "definition") return;
-    const page = node.url.match(/^#(\d+)$/)?.[1];
-    const start = node.position?.start.offset;
-    if (!page || start === undefined) return;
-    // The URL is the first "#N" after the link's text or the definition's label, so a title after it cannot match.
-    const after = node.type === "link" ? (node.children.at(-1)?.position?.end.offset ?? start + 1) : text.indexOf("]:", start);
-    const at = text.indexOf(`#${page}`, after);
-    if (at >= 0) edits.push({ at: at + 1, page });
-  });
-  let out = text;
-  for (const { at, page } of edits.sort((a, b) => b.at - a.at)) out = out.slice(0, at) + renumber(Number(page)) + out.slice(at + page.length);
-  return out;
-}
