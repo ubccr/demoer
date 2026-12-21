@@ -15,7 +15,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/site.gif" alt="A Demoer page: a Run button in the guide runs curl against nginx in the shell, then the Site tab shows the page change after a sed edit" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/site-dark.gif">
+    <img src="docs/site-light.gif" alt="A Demoer page: a Run button in the guide runs curl against nginx in the shell, then the Site tab shows the page change after a sed edit" width="900">
+  </picture>
 </p>
 
 ## Why Demoer?
@@ -51,7 +54,7 @@ demoer build hello    # write the static site to dist/hello/
 ```
 
 <p align="center">
-  <img src="docs/cli.gif" alt="A terminal running demoer add, demoer image with step spinners, demoer shell running curl and service nginx status inside the machine, then demoer serve" width="900">
+  <img src="docs/cli.gif" alt="A terminal running demoer add, demoer image showing the last lines of setup.sh as it runs, demoer shell running curl and service nginx status inside the machine, then demoer serve" width="900">
 </p>
 
 A project is any folder with a `demos/` folder in it, and each folder in `demos/` is one demo that builds to its own site. `demoer` finds the project from anywhere inside it, and the demo's name can be left out when there is only one. `demoer add` also adds `.demoer/` and `dist/` to `.gitignore`.
