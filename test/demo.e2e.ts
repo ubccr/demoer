@@ -70,10 +70,13 @@ test("pages follow the hash", async ({ page }) => {
 
 test("explains that the demo runs in the browser", async ({ page }) => {
   await page.goto("/_demoer/");
-  await page.getByRole("button", { name: "About this demo" }).click();
+  await page.getByRole("button", { name: "About Demoer" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("runs in your browser");
+  await expect(dialog).toContainText("Shell, Access log, and Site");
   await expect(dialog.getByRole("link", { name: "unkernel" })).toHaveAttribute("href", "https://github.com/pithings/unkernel");
+  const licenses = await dialog.getByRole("link", { name: "Licenses" }).getAttribute("href");
+  expect(await (await page.request.get(licenses!)).text()).toContain("GNU GENERAL PUBLIC LICENSE");
 });
 
 test("moves a tab to another panel without restarting it, and keeps the layout", async ({ page }) => {
