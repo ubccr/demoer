@@ -54,6 +54,13 @@ test("--version prints dev when run from source", () => {
   expect(demoer("--version")).toEqual({ status: 0, out: "dev\n" });
 });
 
+test("licenses prints Demoer's license and those of the software in it", () => {
+  const { status, out } = demoer("licenses");
+  expect(status).toBe(0);
+  for (const text of ["Version 3, 29 June 2007", "Version 2, June 1991", `unkernel ${unkernel.version} (MIT AND GPL-2.0-only)`, "SIL OPEN FONT LICENSE", "commander ", "shadcn/ui (MIT)"])
+    expect(out).toContain(text);
+});
+
 describe("check", () => {
   test("passes a valid demo", () => {
     makeDemo();
@@ -281,6 +288,7 @@ describe("build --all", () => {
     expect(status).toBe(0);
     expect(fs.existsSync(path.join(root, "dist/alpha/_demoer/index.html"))).toBe(true);
     expect(fs.existsSync(path.join(root, "dist/beta/_demoer/index.html"))).toBe(true);
+    expect(read("dist/alpha/_demoer/licenses.txt")).toContain("GNU GENERAL PUBLIC LICENSE");
 
     const index = read("dist/index.html");
     expect(index).toContain("<title>Our demos</title>");

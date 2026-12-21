@@ -3,6 +3,7 @@ import { errorMessage } from "../src/lib/error-message";
 import { add } from "./commands/add";
 import { check } from "./commands/check";
 import { image } from "./commands/image";
+import { licenses } from "./commands/licenses";
 import { list } from "./commands/list";
 import { shell } from "./commands/shell";
 import { build, preview, serve } from "./commands/site";
@@ -19,7 +20,8 @@ const program = new Command("demoer")
   .addCommand(shell.helpGroup("Build and run:"))
   .addCommand(serve.helpGroup("Build and run:"))
   .addCommand(build.helpGroup("Build and run:"))
-  .addCommand(preview.helpGroup("Build and run:"));
+  .addCommand(preview.helpGroup("Build and run:"))
+  .addCommand(licenses);
 
 try {
   await program.parseAsync();

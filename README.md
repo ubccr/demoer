@@ -143,6 +143,7 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
 | `build <name> [--no-check]`<br>`build --all [--url <template>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). |
 | `preview <name> [--port <n>]`<br>`preview --all` | Serves `dist/<name>/` at http://localhost:4173/. `--all` serves the index page there, and each demo at `http://<name>.localhost:4173/`. |
+| `licenses` | Prints the licenses of Demoer and the software in it. |
 
 To serve two demos at once, give the second its own `--port`.
 
@@ -220,3 +221,9 @@ The web app and the CLI live in this repository and need Bun 1.5 or later. Run `
 The `nginx` template is `demos/nginx`, and `blank` is `templates/blank`.
 
 To release, push a version tag such as `v2.0.0`. CI builds the binaries, which take their `--version` from the tag, into a draft release, and `install.sh` sees them once you publish it. Run from source, `demoer --version` prints `dev`.
+
+## License
+
+Demoer is free software under the [GNU General Public License](LICENSE), version 3 or later. The guides, disk images and apps you make with it are yours, under whatever terms you choose. The `nginx` and `blank` templates, which `demoer add` copies into your project, are under [MIT-0](templates/LICENSE), so you can use them without credit.
+
+A demo's machine is [unkernel](https://github.com/pithings/unkernel), a separate program that contains the Linux kernel and BusyBox under version 2 of the GPL. Every site `demoer build` writes includes `/_demoer/licenses.txt`, with the licenses of the software in it and where to get the source. Keep that file when you publish a site. `demoer licenses` prints the same text. Your disk image also holds the Debian packages and other software you install, whose licenses apply when you publish it.

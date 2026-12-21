@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { licensesText } from "./scripts/licenses";
 
 // nginx compresses only text/html unless configured otherwise, and unkernel.wasm is 12 MiB raw against 4.5 MiB gzipped.
 function precompress(): Plugin {
@@ -16,7 +17,7 @@ function precompress(): Plugin {
     },
     writeBundle(_, bundle) {
       for (const file of Object.keys(bundle)) {
-        if (!/\.(html|js|mjs|css|wasm|svg|json)$/.test(file)) continue;
+        if (!/\.(html|js|mjs|css|wasm|svg|json|txt)$/.test(file)) continue;
         const raw = fs.readFileSync(path.join(outDir, file));
         if (raw.length < 1024) continue;
         const gz = Bun.gzipSync(raw, { level: 9 });
@@ -75,6 +76,16 @@ function scripts(): Plugin {
   };
 }
 
+function licenses(): Plugin {
+  return {
+    name: "demoer:licenses",
+    apply: "build",
+    async generateBundle() {
+      this.emitFile({ type: "asset", fileName: "_demoer/licenses.txt", source: await licensesText() });
+    },
+  };
+}
+
 /** While developing the app, serves the demo named by DEMO (or the only one) as demoer serve does, with Vite answering for the app's code. */
 function devDemo(): Plugin {
   let live: import("./cli/lib/server").DemoRoutes | undefined;
@@ -104,7 +115,7 @@ function devDemo(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), scripts(), devDemo(), precompress()],
+  plugins: [react(), tailwindcss(), scripts(), licenses(), devDemo(), precompress()],
   resolve: { alias: { "~": SRC } },
   // Pre-bundling rewrites unkernel's new URL(..., import.meta.url) asset and worker paths, so the kernel cannot find them.
   optimizeDeps: { exclude: ["unkernel"] },
