@@ -300,6 +300,85 @@ describe("build", () => {
   });
 });
 
+describe("build --out", () => {
+  const stat = (file: string) => fs.statSync(path.join(root, file));
+  const DISK = "alpha/_demoer/images/alpha/disk.img";
+
+  test("builds into the folder instead of dist/, and keeps an unchanged disk's file", () => {
+    makeDemo();
+    write("srv/other/keep.txt", "keep");
+    const { status, out } = demoer("build", "--all", "--out", "srv");
+    expect(out).toContain("Built 1 demo and srv/index.html");
+    expect(status).toBe(0);
+    expect(fs.existsSync(path.join(root, "dist"))).toBe(false);
+    const { ino, mtimeMs } = stat(`srv/${DISK}`);
+
+    write("demos/alpha/pages/1.md", "# Edited\n\n[Next](#2)\n");
+    write("srv/alpha/stale.txt", "stale");
+    expect(demoer("build", "--all", "--out", "srv").status).toBe(0);
+    expect(read("srv/alpha/_demoer/index.html")).toContain("# Edited");
+    expect(stat(`srv/${DISK}`)).toMatchObject({ ino, mtimeMs });
+    expect(fs.existsSync(path.join(root, "srv/alpha/stale.txt"))).toBe(false);
+    expect(fs.readdirSync(path.join(root, "srv")).sort()).toEqual(["alpha", "index.html", "other"]);
+    expect(read("srv/other/keep.txt")).toBe("keep");
+  });
+
+  test("replaces nothing that demoer did not build", () => {
+    makeDemo();
+    makeDemo("beta");
+    write("srv/beta/notes.txt", "mine");
+    expect(demoer("build", "--all", "--out", "srv")).toMatchObject({ status: 1, out: expect.stringContaining("srv/beta was not built by demoer") });
+    expect(fs.readdirSync(path.join(root, "srv"))).toEqual(["beta"]);
+    expect(read("srv/beta/notes.txt")).toBe("mine");
+
+    write("www/index.html", "<h1>My site</h1>");
+    expect(demoer("build", "--all", "--out", "www")).toMatchObject({ status: 1, out: expect.stringContaining("www/index.html was not built by demoer") });
+    expect(read("www/index.html")).toBe("<h1>My site</h1>");
+    expect(demoer("build", "alpha", "--out", "").out).toContain("Give a folder.");
+  });
+
+  test("keeps the old site when a build fails", () => {
+    makeDemo();
+    expect(demoer("build", "alpha", "--out", "srv").status).toBe(0);
+    const before = read("srv/alpha/_demoer/index.html");
+    write("demos/alpha/demo.json", "{");
+    expect(demoer("build", "alpha", "--no-check", "--out", "srv").status).toBe(1);
+    expect(read("srv/alpha/_demoer/index.html")).toBe(before);
+    expect(fs.readdirSync(path.join(root, "srv"))).toEqual(["alpha"]);
+  });
+
+  const shm = "/dev/shm";
+  const otherFileSystem = fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(os.tmpdir()).dev;
+  test.skipIf(!otherFileSystem)("copies the disk to another file system, sparse and only when it changed", () => {
+    makeDemo();
+    const disk = path.join(root, ".demoer/images/alpha/disk.img");
+    const fd = fs.openSync(disk, "r+");
+    fs.writeSync(fd, "start", 0);
+    fs.writeSync(fd, "middle", (1 << 27) + 5);
+    fs.ftruncateSync(fd, (1 << 28) + 100);
+    fs.closeSync(fd);
+    fs.utimesSync(disk, 1_700_000_000, 1_700_000_000);
+    const out = fs.mkdtempSync(path.join(shm, "demoer-cli-"));
+    try {
+      const copy = path.join(out, DISK);
+      expect(demoer("build", "alpha", "--out", out)).toMatchObject({ status: 0, out: expect.stringContaining(`Copying disk.img to ${path.dirname(copy)}/`) });
+      const first = fs.statSync(copy);
+      expect(first).toMatchObject({ size: (1 << 28) + 100, mtimeMs: 1_700_000_000_000 });
+      expect(first.blocks * 512).toBeLessThan(1 << 20);
+      expect(fs.readFileSync(copy).equals(fs.readFileSync(disk))).toBe(true);
+
+      expect(demoer("build", "alpha", "--out", out).out).not.toContain("Copying");
+      expect(fs.statSync(copy).ino).toBe(first.ino);
+
+      fs.utimesSync(disk, 1_700_000_100, 1_700_000_100);
+      expect(demoer("build", "alpha", "--out", out).out).toContain("Copying disk.img");
+      expect(fs.statSync(copy).mtimeMs).toBe(1_700_000_100_000);
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("build --all", () => {
   const linksToIndex = (demo: string) => read(`dist/${demo}/_demoer/index.html`).includes('"index":true}</script>');
   const items = (html: string) =>

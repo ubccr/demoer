@@ -19,6 +19,8 @@ export function projectRoot() {
   return root;
 }
 
+export const distDir = () => path.join(projectRoot(), "dist");
+
 export function demoPaths(demo: string) {
   const root = projectRoot();
   const dir = path.join(root, "demos", demo);
@@ -29,14 +31,17 @@ export function demoPaths(demo: string) {
     image: path.join(dir, "image"),
     setup: path.join(dir, "image/setup.sh"),
     disk: path.join(root, ".demoer/images", demo, "disk.img"),
-    dist: path.join(root, "dist", demo),
+    dist: path.join(distDir(), demo),
   };
 }
 
 export const indexMarkdown = () => path.join(projectRoot(), "demos/index.md");
 
-/** A path relative to the project, for messages. */
-export const shown = (file: string) => path.relative(projectRoot(), file) || ".";
+/** A path for messages: relative to the project when inside it. */
+export function shown(file: string) {
+  const relative = path.relative(projectRoot(), file) || ".";
+  return relative.split(path.sep)[0] === ".." ? file : relative;
+}
 
 export function listDemos() {
   const demos = path.join(projectRoot(), "demos");

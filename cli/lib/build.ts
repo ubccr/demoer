@@ -6,13 +6,48 @@ import { debianImage } from "./distro";
 import { appPage, bundleFiles } from "./embedded";
 import { CliError } from "./errors";
 import { isPageAsset } from "./pages";
+import { placeImage } from "./place";
 
-/** Writes a demo's site into dist/<demo>/: the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
-export async function buildSite(demo: string, { index: hasIndex = false } = {}) {
+/** Stops a build from replacing files that demoer did not write, as a mistyped --out could otherwise. */
+export function requireReplaceable(out: string, demos: string[], index: boolean) {
+  for (const dir of demos.map((demo) => path.join(out, demo))) {
+    if (fs.existsSync(dir) && !fs.existsSync(path.join(dir, "_demoer")) && !(fs.statSync(dir).isDirectory() && fs.readdirSync(dir).length === 0))
+      throw new CliError(`${shown(dir)} was not built by demoer, so it is left alone and nothing is built: move it away, or build into another folder with --out.`);
+  }
+  const page = path.join(out, "index.html");
+  if (index && fs.existsSync(page) && !fs.readFileSync(page, "utf8").includes('<ul class="demos">'))
+    throw new CliError(`${shown(page)} was not built by demoer, so it is left alone and nothing is built: move it away, or build into another folder with --out.`);
+}
+
+/** Builds a demo's site into <out>/<demo>/. The old site is served until the new one is complete, then replaced. */
+export async function buildSite(demo: string, out: string, { index = false } = {}) {
+  const site = path.join(out, demo);
+  // Beside the site, so they are on one file system and a rename can swap them; a web server never serves a name starting with a dot as a demo.
+  const building = path.join(out, `.${demo}.building`);
+  const old = path.join(out, `.${demo}.old`);
+  fs.rmSync(building, { recursive: true, force: true });
+  try {
+    await writeSite(demo, building, site, index);
+    fs.rmSync(old, { recursive: true, force: true });
+    const replacing = fs.existsSync(site);
+    if (replacing) fs.renameSync(site, old);
+    try {
+      fs.renameSync(building, site);
+    } catch (err) {
+      if (replacing) fs.renameSync(old, site);
+      throw err;
+    }
+    fs.rmSync(old, { recursive: true, force: true });
+  } catch (err) {
+    fs.rmSync(building, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+/** Writes the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
+async function writeSite(demo: string, out: string, previous: string, hasIndex: boolean) {
   const paths = demoPaths(demo);
   const content = { ...readContent(demo), ...(hasIndex && { index: true }) };
-  const out = paths.dist;
-  fs.rmSync(out, { recursive: true, force: true });
 
   const app = bundleFiles("app");
   for (const [relative, file] of app) {
@@ -29,28 +64,8 @@ export async function buildSite(demo: string, { index: hasIndex = false } = {}) 
 
   const images = path.join(out, "_demoer/images");
   fs.mkdirSync(path.join(images, demo), { recursive: true });
-  linkDebian(await debianImage(), path.join(images, "debian.erofs"));
-  if (fs.existsSync(paths.disk)) linkDisk(paths.disk, path.join(images, demo, "disk.img"));
+  const place = (from: string, file: string) => placeImage(from, path.join(images, file), path.join(previous, "_demoer/images", file));
+  place(await debianImage(), "debian.erofs");
+  if (fs.existsSync(paths.disk)) place(paths.disk, `${demo}/disk.img`);
   else console.warn(`${shown(paths.disk)} is not built, so the site has no machine: run demoer image ${demo}.`);
-  return out;
-}
-
-function linkDebian(from: string, to: string) {
-  try {
-    fs.linkSync(from, to);
-  } catch {
-    // The per-user cache can be on another file system, where a link fails. The copy takes the image's modification time, since nginx derives the ETag from it and visitors' saved changes are dropped when the ETag changes.
-    fs.copyFileSync(from, to);
-    const { atime, mtime } = fs.statSync(from);
-    fs.utimesSync(to, atime, mtime);
-  }
-}
-
-/** Links rather than copies, because the disk is a 4 GiB sparse file and a copy would write out its holes. */
-function linkDisk(from: string, to: string) {
-  try {
-    fs.linkSync(from, to);
-  } catch (err) {
-    throw new CliError(`Could not link ${shown(from)} into ${shown(path.dirname(to))}/: .demoer/ and dist/ must be on one file system that has hard links.`, { cause: err });
-  }
 }

@@ -143,7 +143,7 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | `image <name> [--debug]`<br>`image --all` | Builds `.demoer/images/<name>/disk.img`. `--all` builds the images that are missing or out of date, one after another. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
-| `build <name> [--no-check]`<br>`build --all [--url <template>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). |
+| `build <name> [--out <dir>] [--no-check]`<br>`build --all [--url <template>] [--out <dir>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). `--out` builds into another folder instead of `dist/` (see [Hosting](#hosting)). |
 | `preview <name> [--port <n>]`<br>`preview --all` | Serves `dist/<name>/` at http://localhost:4173/. `--all` serves the index page there, and each demo at `http://<name>.localhost:4173/`. |
 | `licenses` | Prints the licenses of Demoer and the software in it. |
 
@@ -162,11 +162,20 @@ Each `dist/<name>/` folder is static and works on any web server that:
 
 No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` does.
 
-The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. That needs `.demoer/` and `dist/` on one file system, as they are in a project folder. Copy the image with a tool that keeps holes and file times:
+The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. When `dist/` is on another file system, the build copies the image instead, without its holes and only when it changed. Copy the image with a tool that keeps holes and file times:
 
 ```sh
 rsync -aS dist/ server:/srv/demos/
 ```
+
+On the server itself, build straight into the folder it serves, and rebuild only the disks that need it:
+
+```sh
+demoer image --all
+demoer build --all --out /srv/demos
+```
+
+Each demo's old site is served until its new one is complete. The build replaces only sites that demoer built, and leaves everything else in the folder, including demos you have since removed from the project. Give your user the folder (`sudo chown "$USER" /srv/demos`) rather than building with `sudo`.
 
 [`deploy/nginx.conf`](deploy/nginx.conf) serves each demo on its own subdomain, `<name>.demos.example.org`, from `/srv/demos/<name>/`, with a wildcard certificate.
 
