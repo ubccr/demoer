@@ -31,7 +31,10 @@ async function openWebSocket(open: WsOpen, port: MessagePort) {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || isDemoer(url)) return;
+  if (url.origin !== self.location.origin) return;
+  // WebKit bypasses its HTTP cache for requests a service worker leaves unanswered, so every boot would download the disk images again.
+  if (/^\/_demoer\/(images|assets)\//.test(url.pathname)) return event.respondWith(fetch(req));
+  if (isDemoer(url)) return;
   if (req.mode === "navigate") return event.respondWith(navigate(req).catch(failed(req)));
   if (event.clientId && event.clientId === hostId) return;
   event.respondWith(route(event).catch(failed(req)));

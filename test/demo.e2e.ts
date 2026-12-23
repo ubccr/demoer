@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 async function boot(page: Page) {
@@ -116,6 +121,53 @@ test("keeps changes across reloads until Reset", async ({ page }) => {
   await boot(page);
   await run(page, check);
   await expect(shell(page)).toContainText("exists=0");
+});
+
+test("Reset boots from the browser's cache", async ({ playwright, baseURL, viewport }, info) => {
+  test.skip(info.project.name !== "webkit", "only WebKit bypasses its cache on a page with a service worker");
+  let sent = 0;
+  const target = new URL(baseURL!);
+  const proxy = http.createServer((req, res) => {
+    const upstream = http.request({ host: "127.0.0.1", port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } }, (response) => {
+      res.writeHead(response.statusCode!, response.headers);
+      response.on("data", (chunk: Buffer) => (sent += chunk.length));
+      response.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  // WebKit keeps no HTTP cache in the temporary contexts tests get by default.
+  const profile = await mkdtemp(path.join(tmpdir(), "demoer-e2e-"));
+  const context = await playwright.webkit.launchPersistentContext(profile, { viewport });
+
+  /** The bytes sent since the last call, once the machine runs and its downloads have stopped. */
+  const downloaded = async (page: Page) => {
+    await expect(page.locator("header")).toContainText("Running", { timeout: 60_000 });
+    for (let before = -1; before !== sent; ) {
+      before = sent;
+      await page.waitForTimeout(2000);
+    }
+    const bytes = sent;
+    sent = 0;
+    return bytes;
+  };
+
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://${target.hostname}:${(proxy.address() as AddressInfo).port}/_demoer/`);
+    const first = await downloaded(page);
+    await page.getByRole("button", { name: "Reset" }).click();
+    await Promise.all([page.waitForEvent("load"), page.getByRole("alertdialog").getByRole("button", { name: "Reset" }).click()]);
+    const again = await downloaded(page);
+    info.annotations.push({ type: "bytes", description: `${first} first, ${again} after Reset` });
+    expect(again).toBeLessThan(first / 4);
+  } finally {
+    await context.close();
+    proxy.closeAllConnections();
+    proxy.close();
+    await rm(profile, { recursive: true, force: true });
+  }
 });
 
 test("runs a guide's code block in the shell, highlighted", async ({ page }) => {
