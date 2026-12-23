@@ -206,6 +206,32 @@ test("finds the project from a folder inside it", () => {
   expect(stdout).toContain("alpha  Alpha      2  Site :80  built");
 });
 
+describe("image --all", () => {
+  test("leaves images that are up to date alone", () => {
+    makeDemo();
+    makeDemo("beta");
+    expect(demoer("image", "--all")).toEqual({ status: 0, out: "alpha: up to date\nbeta: up to date\n0 images built, 2 up to date.\n" });
+  });
+
+  test("goes on after a failed build and lists the failures", () => {
+    for (const name of ["alpha", "beta", "gamma"]) makeDemo(name);
+    // A missing setup.sh fails before a machine boots, so the test needs no real Debian image.
+    for (const name of ["alpha", "gamma"]) fs.rmSync(path.join(root, `demos/${name}/image/setup.sh`));
+    fs.rmSync(path.join(root, ".demoer/images/gamma/disk.img"));
+    const { status, out } = demoer("image", "--all");
+    for (const name of ["alpha", "gamma"]) expect(out).toContain(`demos/${name}/image/setup.sh is missing.`);
+    expect(out).toContain("beta: up to date\n");
+    expect(out).toContain("0 images built, 1 up to date, 2 failed: alpha, gamma.");
+    expect(status).toBe(1);
+  });
+
+  test("takes neither a demo nor --debug", () => {
+    makeDemo();
+    expect(demoer("image", "alpha", "--all")).toEqual({ status: 1, out: "Give a demo or --all, not both.\n" });
+    expect(demoer("image", "--all", "--debug")).toMatchObject({ status: 1, out: expect.stringContaining("name the demo instead of --all") });
+  });
+});
+
 describe("image sources", () => {
   test("judge an image by the content it was built from, not by file times", async () => {
     makeDemo();

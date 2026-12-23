@@ -119,6 +119,8 @@ Code blocks tagged `bash`, `sh`, `shell` or `zsh` get a **Run** button, which ty
 
 In a terminal, `demoer image` shows the last few lines of `setup.sh`'s output while it runs, and the full output only if the build fails. Elsewhere, as in CI, every line is printed as it comes. A failed build leaves the previous disk unchanged, and `--debug` opens a root shell in the build machine at the point of failure.
 
+`demoer image --all` skips each demo whose `image/` files are the ones its disk was built from, since a rebuilt disk clears visitors' changes. It goes on after a failed build, and lists the failures at the end. It can't tell when newer Debian packages are available: name a demo to rebuild its image regardless.
+
 Things to know when writing it:
 
 - The machine boots with sysvinit. Start services from an `/etc/init.d` script enabled with `update-rc.d`.
@@ -138,7 +140,7 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | `add <name> [--from <template or demo>] [--title <text>]` | Creates `demos/<name>` from the `nginx` or `blank` template, or from a copy of one of the project's demos, leaving out files git ignores, such as built binaries. Starts a project in the current folder when there is none. |
 | `check [name]` | Checks `demo.json`, that pages are numbered 1 to N, their `#N` links and images, and that the disk image was built from the current `image/` files. Files are compared by content, so a fresh clone's new file times don't count as changes. Checks every demo, and `demos/index.md`, when the name is left out. |
 | `ls [--json]` | Lists each demo with its title, page count, app and disk image: when it was built and its size, or what to run when it is missing or out of date. `list` works too, and `--json` prints the same for scripts. |
-| `image <name> [--debug]` | Builds `.demoer/images/<name>/disk.img`. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
+| `image <name> [--debug]`<br>`image --all` | Builds `.demoer/images/<name>/disk.img`. `--all` builds the images that are missing or out of date, one after another. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
 | `build <name> [--no-check]`<br>`build --all [--url <template>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). |
