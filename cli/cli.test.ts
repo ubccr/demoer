@@ -275,6 +275,7 @@ describe("build", () => {
 });
 
 describe("build --all", () => {
+  const linksToIndex = (demo: string) => read(`dist/${demo}/_demoer/index.html`).includes('"index":true}</script>');
   const items = (html: string) =>
     [...html.matchAll(/<a (data-demo|href)="([^"]+)"><span class="title">([^<]*)<\/span>(?:<span class="description">([^<]*)<\/span>)?/g)].map((m) => m.slice(1) as (string | undefined)[]);
 
@@ -289,6 +290,7 @@ describe("build --all", () => {
     expect(fs.existsSync(path.join(root, "dist/alpha/_demoer/index.html"))).toBe(true);
     expect(fs.existsSync(path.join(root, "dist/beta/_demoer/index.html"))).toBe(true);
     expect(read("dist/alpha/_demoer/licenses.txt")).toContain("GNU GENERAL PUBLIC LICENSE");
+    expect(linksToIndex("alpha")).toBe(true);
 
     const index = read("dist/index.html");
     expect(index).toContain("<title>Our demos</title>");
@@ -305,6 +307,7 @@ describe("build --all", () => {
     const index = read("dist/index.html");
     expect(index).toContain("<h1>Demos</h1>");
     expect(items(index)).toEqual([["href", "https://alpha-demo.example.org/", "Alpha", undefined]]);
+    expect(linksToIndex("alpha")).toBe(false);
 
     for (const url of ["https://demo.example.org/", "https://example.org/{name}/", "file:///{name}", "{name}"]) {
       expect(demoer("build", "--url", url).out).toContain("Give an http or https URL with {name} in its host");

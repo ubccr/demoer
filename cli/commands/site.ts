@@ -61,7 +61,8 @@ export const build = new Command("build")
     ]);
     if (check) requireNoErrors(demos, { index: all });
     const started = performance.now();
-    for (const demo of demos) await buildSite(demo);
+    // With --url the demos' hosts say nothing about where the index page is, so they get no link to it.
+    for (const demo of demos) await buildSite(demo, { index: all && !url });
     if (all) writeFileSync(path.join(projectRoot(), "dist/index.html"), renderIndexPage(url));
     const built = all ? `${count(demos.length, "demo")} and dist/index.html` : `dist/${demos[0]}/`;
     finish(`Built ${built} in ${seconds(started)}. Copy dist/ with its file times kept (rsync -aS); an nginx config for it: ${NGINX_CONFIG}`);

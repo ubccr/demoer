@@ -16,7 +16,7 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
-import { config } from "~/lib/config";
+import { config, indexUrl } from "~/lib/config";
 import { dock } from "~/lib/dock";
 import { BOTTOM, defaultModel, findTabset, swapSides } from "~/lib/layout";
 import { type Phase, reset, useMachine } from "~/lib/machine";
@@ -30,6 +30,26 @@ const PHASE_DOT: Record<Phase, string> = {
   fault: "bg-destructive",
 };
 
+function Brand() {
+  const brand = (
+    <>
+      <Mark className="size-5 shrink-0" />
+      <span className="text-muted-foreground max-sm:hidden">Demoer</span>
+    </>
+  );
+  if (!indexUrl) return brand;
+  return (
+    <a
+      href={indexUrl}
+      title="All demos"
+      aria-label="Demoer: all demos"
+      className="flex shrink-0 items-center gap-1.5 rounded-sm outline-none hover:[&>span]:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {brand}
+    </a>
+  );
+}
+
 export function App() {
   const { phase, vm, unsupported } = useMachine();
 
@@ -37,8 +57,7 @@ export function App() {
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
       <header className="flex items-center gap-3 border-b px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-1.5 text-base tracking-tight">
-          <Mark className="size-5 shrink-0" />
-          <span className="text-muted-foreground max-sm:hidden">Demoer</span>
+          <Brand />
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60 max-sm:hidden" />
           <h1 className="truncate font-semibold">{config.title}</h1>
         </div>

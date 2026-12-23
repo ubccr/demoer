@@ -42,4 +42,6 @@ export interface DemoContent {
   name: string;
   config: DemoConfig;
   pages: { title: string; markdown: string }[];
+  /** Whether an index page is served at the demo's host without its leading `<name>.`. */
+  index?: boolean;
 }

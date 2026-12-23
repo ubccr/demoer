@@ -8,9 +8,9 @@ import { CliError } from "./errors";
 import { isPageAsset } from "./pages";
 
 /** Writes a demo's site into dist/<demo>/: the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
-export async function buildSite(demo: string) {
+export async function buildSite(demo: string, { index: hasIndex = false } = {}) {
   const paths = demoPaths(demo);
-  const content = readContent(demo);
+  const content = { ...readContent(demo), ...(hasIndex && { index: true }) };
   const out = paths.dist;
   fs.rmSync(out, { recursive: true, force: true });
 

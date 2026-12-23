@@ -180,6 +180,8 @@ By default the page links each demo to `<name>.` followed by its own host, so th
 demoer build --url 'https://{name}-demo.example.org/'
 ```
 
+The Demoer name in each demo's header links back to the index page. Demos built with `--url` have no such link, since their hosts don't tell where the index is, and neither does a demo built alone: update one demo of several with `--all` too, or it loses its link.
+
 An optional `demos/index.md` is shown above the list, and its `#` heading also names the browser tab. The build copies nothing beside the page, so links and images in it need full URLs. Without the file, the page is headed "Demos".
 
 `demoer preview --all` serves the index at http://localhost:4173/ and each demo at `http://<name>.localhost:4173/`, which browsers resolve to your own computer without setup.
