@@ -9,10 +9,10 @@ export function forwardedRequestHeaders(headers: Iterable<[string, string]>): He
   return [...headers].filter(([name]) => !skip.has(name.toLowerCase()) && !name.toLowerCase().startsWith("proxy-"));
 }
 
-/** Origin and Referer as the browser sends them on a same-origin request, which a service worker does not see among the request's headers. */
-export function sameOriginHeaders({ method, referrer, referrerPolicy }: { method: string; referrer: string; referrerPolicy: string }, origin: string): Header[] {
+/** Origin and Referer as the browser sends them on a same-origin request, which a service worker does not see among the request's headers. Chromium does show it a submitted form's Origin, and a second one would fail the app's CSRF check. */
+export function sameOriginHeaders({ headers: seen, method, referrer, referrerPolicy }: Pick<Request, "headers" | "method" | "referrer" | "referrerPolicy">, origin: string): Header[] {
   const headers: Header[] = [];
-  if (method !== "GET" && method !== "HEAD") headers.push(["origin", origin]);
+  if (method !== "GET" && method !== "HEAD" && !seen.has("origin")) headers.push(["origin", origin]);
   if (referrerPolicy !== "no-referrer" && referrer.startsWith(`${origin}/`)) {
     headers.push(["referer", referrerPolicy === "origin" || referrerPolicy === "strict-origin" ? `${origin}/` : referrer.split("#")[0]]);
   }

@@ -27,7 +27,8 @@ describe("request and response headers", () => {
 
   test("put back Origin and Referer, which a service worker does not see", () => {
     const origin = "https://demo.example.org";
-    const of = (method: string, referrer: string, referrerPolicy = "strict-origin-when-cross-origin") => sameOriginHeaders({ method, referrer, referrerPolicy }, origin);
+    const of = (method: string, referrer: string, referrerPolicy: ReferrerPolicy = "strict-origin-when-cross-origin", headers = new Headers()) =>
+      sameOriginHeaders({ headers, method, referrer, referrerPolicy }, origin);
     expect(of("GET", `${origin}/admin/?q=1#top`)).toEqual([["referer", `${origin}/admin/?q=1`]]);
     expect(of("POST", `${origin}/form`)).toEqual([
       ["origin", origin],
@@ -35,6 +36,7 @@ describe("request and response headers", () => {
     ]);
     expect(of("POST", `${origin}/form`, "no-referrer")).toEqual([["origin", origin]]);
     expect(of("GET", `${origin}/deep/page`, "strict-origin")).toEqual([["referer", `${origin}/`]]);
+    expect(of("POST", "", undefined, new Headers({ origin }))).toEqual([]);
     expect(of("GET", "")).toEqual([]);
     expect(of("GET", "about:client")).toEqual([]);
     expect(of("GET", "https://elsewhere.example/")).toEqual([]);

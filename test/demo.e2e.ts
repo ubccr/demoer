@@ -252,6 +252,17 @@ test("relays the app's headers, cookies, redirects and streamed bodies", async (
   expect(streamed.first).toBe("first\n");
   expect(streamed.rest).toBe("second\n");
   expect(streamed.gap).toBeGreaterThan(1500);
+
+  // A form's POST navigates, and Chromium then shows the service worker its Origin, unlike a fetch's.
+  const [submitted] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${origin}/e2e/headers` && r.request().isNavigationRequest()),
+    site.evaluate(() => {
+      const form = Object.assign(document.createElement("form"), { method: "post", action: "/e2e/headers" });
+      document.body.append(form);
+      form.submit();
+    }),
+  ]);
+  expect(await submitted.text()).toContain("origin=http://localhost:80 referer=http://localhost:80/ ");
 });
 
 test("carries the app's WebSockets to the machine", async ({ page }) => {
