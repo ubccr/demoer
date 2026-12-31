@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -51,6 +52,8 @@ const test = base.extend<{ visit: (upstream: Upstream) => Promise<Page> }>({
   /** Opens the demo in a browser with an HTTP cache, which WebKit lacks in the contexts tests get by default, through a proxy that counts what is sent and can interfere. */
   visit: async ({ playwright, browserName, baseURL, viewport }, use) => {
     const target = new URL(baseURL!);
+    // The server listens on localhost's first address, which is ::1 on GitHub's runners, but Bun's http.request tries only 127.0.0.1 for the name.
+    const { address } = await lookup("localhost");
     const closing: (() => unknown)[] = [];
     await use(async (upstream) => {
       const proxy = http.createServer((req, res) => {
@@ -58,7 +61,7 @@ const test = base.extend<{ visit: (upstream: Upstream) => Promise<Page> }>({
         const name = req.url!.split("?")[0].split("/").pop() || "index.html";
         const file = name.endsWith(".pack") ? "pack" : name;
         const count = (chunk: Buffer) => upstream.sent.set(file, (upstream.sent.get(file) ?? 0) + chunk.length);
-        const forward = http.request({ host: "127.0.0.1", port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } }, async (response) => {
+        const forward = http.request({ host: address, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } }, async (response) => {
           if (file === "index.html" && upstream.rewrite) {
             const html = upstream.rewrite(Buffer.concat(await response.toArray()).toString());
             res.writeHead(200, { "content-type": "text/html" }).end(html);
