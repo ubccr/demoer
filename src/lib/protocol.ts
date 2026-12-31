@@ -44,7 +44,12 @@ export interface VmHost {
   type: "vm-host";
 }
 
-export type PageToWorker = VersionQuery | VmHost;
+/** The page asks to be controlled by the worker, which a forced reload leaves it without. */
+export interface Claim {
+  type: "claim";
+}
+
+export type PageToWorker = VersionQuery | VmHost | Claim;
 export type WorkerToPage = GuestHttpRequest | WsOpen;
 
 /** The value of a header, by its lower-case name. */

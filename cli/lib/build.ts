@@ -5,6 +5,7 @@ import { demoPaths, shown } from "./demos";
 import { debianImage } from "./distro";
 import { appPage, bundleFiles } from "./embedded";
 import { CliError } from "./errors";
+import { packDisk } from "./pack";
 import { isPageAsset } from "./pages";
 import { placeImage } from "./place";
 
@@ -44,7 +45,7 @@ export async function buildSite(demo: string, out: string, { index = false } = {
   }
 }
 
-/** Writes the prebuilt app with the demo's content in its page, the page images, and the two disk images. */
+/** Writes the prebuilt app with the demo's content in its page, the page images, and the disk images. */
 async function writeSite(demo: string, out: string, previous: string, hasIndex: boolean) {
   const paths = demoPaths(demo);
   const content = { ...readContent(demo), ...(hasIndex && { index: true }) };
@@ -66,6 +67,9 @@ async function writeSite(demo: string, out: string, previous: string, hasIndex: 
   fs.mkdirSync(path.join(images, demo), { recursive: true });
   const place = (from: string, file: string) => placeImage(from, path.join(images, file), path.join(previous, "_demoer/images", file));
   place(await debianImage(), "debian.erofs");
-  if (fs.existsSync(paths.disk)) place(paths.disk, `${demo}/disk.img`);
-  else console.warn(`${shown(paths.disk)} is not built, so the site has no machine: run demoer image ${demo}.`);
+  if (fs.existsSync(paths.disk)) {
+    const pack = await packDisk(demo, paths.disk);
+    place(paths.disk, `${demo}/disk.img`);
+    place(pack, `${demo}/${path.basename(pack)}`);
+  } else console.warn(`${shown(paths.disk)} is not built, so the site has no machine: run demoer image ${demo}.`);
 }

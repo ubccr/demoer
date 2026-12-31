@@ -24,6 +24,24 @@ export async function hasStaleWorker() {
   return (await Promise.race([answer, new Promise((resolve) => setTimeout(resolve, 1000))])) !== __DEMOER_SW_VERSION__;
 }
 
+// Registered as /sw.js?no-app, the worker serves only the disk. Registering the same address again changes nothing.
+const register = (sw: ServiceWorkerContainer, hasApp: boolean) => sw.register(hasApp ? "/sw.js" : "/sw.js?no-app", { scope: "/" });
+
+/** Registers the service worker and waits until one controls this page, so that the machine started next reads its disk through it. Gives up after 5 seconds, since the machine also runs without it. */
+export async function takeControl(hasApp: boolean) {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  const controlled = new Promise((resolve) => sw.addEventListener("controllerchange", resolve, { once: true }));
+  const claim = async () => {
+    await register(sw, hasApp);
+    const { active } = await sw.ready;
+    if (sw.controller) return;
+    if (active) toWorker(active, { type: "claim" });
+    await controlled;
+  };
+  await Promise.race([claim().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);
+}
+
 /** Answers one of the worker's requests for the app from the guest, as the response arrives. */
 async function relay(vm: Kernel, port: number, request: GuestHttpRequest, reply: MessagePort, cookies: AppCookies) {
   const post = (event: GuestHttpEvent, transfer: Transferable[] = []) => reply.postMessage(event, transfer);
@@ -62,7 +80,7 @@ export async function connectServiceWorker(vm: Promise<Kernel>, port: number) {
     if (event.data?.type === "ws-open") guestWebSocket(await vm, port, event.data, reply, cookies);
     else if (event.data?.type === "guest-http") relay(await vm, port, event.data, reply, cookies);
   });
-  const registration = await sw.register("/sw.js", { scope: "/" });
+  const registration = await register(sw, true);
   await sw.ready;
   // A newer /sw.js still installing takes over within moments (skipWaiting, claim); until then the old one would answer the Site tab. Bounded, because Safari does not always settle the worker's update events.
   if (registration.installing || registration.waiting) {

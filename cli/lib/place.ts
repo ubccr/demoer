@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { shown } from "./demos";
 import { CliError } from "./errors";
+import { writeFully } from "./files";
 
 /** The link(2) errors that mean only a copy can put the file there: another file system, one without hard links, or a file of another user's. */
 const CANNOT_LINK = new Set(["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP"]);
@@ -47,7 +48,7 @@ function copySparse(from: string, to: string) {
       for (let start = 0; start < read; start += BLOCK) {
         const block = buffer.subarray(start, Math.min(start + BLOCK, read));
         if (block.equals(zeros.subarray(0, block.length))) continue;
-        for (let done = 0; done < block.length; ) done += fs.writeSync(output, block, done, block.length - done, at + start + done);
+        writeFully(output, block, at + start);
       }
     }
     fs.ftruncateSync(output, size);

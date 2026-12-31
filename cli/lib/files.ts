@@ -7,6 +7,10 @@ export function listFiles(dir: string) {
   return fs.existsSync(dir) ? [...new Bun.Glob("**/*").scanSync({ cwd: dir, dot: true })] : [];
 }
 
+export function writeFully(fd: number, buffer: Buffer, at: number) {
+  for (let done = 0; done < buffer.length; ) done += fs.writeSync(fd, buffer, done, buffer.length - done, at + done);
+}
+
 export const sha256 = (data: string | Uint8Array) => Bun.CryptoHasher.hash("sha256", data, "hex");
 
 /** The files in dir that git does not ignore, by their path in it; every file when dir is not in a git repository or git is missing. */

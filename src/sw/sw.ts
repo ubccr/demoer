@@ -2,11 +2,15 @@ import { errorMessage } from "../lib/error-message";
 import { injectAfterHead } from "../lib/inject";
 import { type GuestHttpCancel, type GuestHttpEvent, type GuestHttpRequest, header, type PageToWorker, type ShimMessage, type WsOpen } from "../lib/protocol";
 import { browserResponseHeaders, forwardedRequestHeaders, sameOriginHeaders } from "../lib/proxy-headers";
+import { packedDisk } from "./packed";
 
 declare const self: ServiceWorkerGlobalScope;
 
 const NULL_BODY = new Set([204, 205, 304]);
 const SHIM = '<script src="/_demoer/ws-shim.js"></script>';
+
+// A demo without an app registers this worker as /sw.js?no-app. It then serves only the disk, since no page would answer a request relayed to the app.
+const HAS_APP = self.location.search !== "?no-app";
 
 let hostId: string | null = null;
 
@@ -18,6 +22,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("message", (event) => {
   const data = event.data as PageToWorker | WsOpen;
   if (data?.type === "version") event.ports[0].postMessage(__DEMOER_SW_VERSION__);
+  if (data?.type === "claim") event.waitUntil(self.clients.claim());
   if (data?.type === "vm-host" && event.source && "id" in event.source) hostId = event.source.id;
   if (data?.type === "ws-open") event.waitUntil(openWebSocket(data, event.ports[0]));
 });
@@ -32,9 +37,10 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (/^\/_demoer\/images\/[^/]+\/disk\.img$/.test(url.pathname)) return event.respondWith(packedDisk(req));
   // WebKit bypasses its HTTP cache for requests a service worker leaves unanswered, so every boot would download the disk images again.
   if (/^\/_demoer\/(images|assets)\//.test(url.pathname)) return event.respondWith(fetch(req));
-  if (isDemoer(url)) return;
+  if (isDemoer(url) || !HAS_APP) return;
   if (req.mode === "navigate") return event.respondWith(navigate(req).catch(failed(req)));
   if (event.clientId && event.clientId === hostId) return;
   event.respondWith(route(event).catch(failed(req)));

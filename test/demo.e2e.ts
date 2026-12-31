@@ -3,7 +3,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { PIECE } from "../src/lib/pack-format";
 
 async function boot(page: Page) {
   await page.goto("/_demoer/");
@@ -35,6 +36,62 @@ async function drag(page: Page, from: Locator, to: Locator) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
   await page.mouse.up();
 }
+
+interface Upstream {
+  /** The bytes sent to the browser since it was last emptied, by file name. */
+  sent: Map<string, number>;
+  /** Answers a request with 404 instead of passing it on, when it returns true. */
+  missing?: (req: http.IncomingMessage) => boolean;
+  /** Breaks the connection halfway through the reply to a request, when it returns true. */
+  cut?: (req: http.IncomingMessage) => boolean;
+  rewrite?: (html: string) => string;
+}
+
+const test = base.extend<{ visit: (upstream: Upstream) => Promise<Page> }>({
+  /** Opens the demo in a browser with an HTTP cache, which WebKit lacks in the contexts tests get by default, through a proxy that counts what is sent and can interfere. */
+  visit: async ({ playwright, browserName, baseURL, viewport }, use) => {
+    const target = new URL(baseURL!);
+    const closing: (() => unknown)[] = [];
+    await use(async (upstream) => {
+      const proxy = http.createServer((req, res) => {
+        if (upstream.missing?.(req)) return void res.writeHead(404).end();
+        const name = req.url!.split("?")[0].split("/").pop() || "index.html";
+        const file = name.endsWith(".pack") ? "pack" : name;
+        const count = (chunk: Buffer) => upstream.sent.set(file, (upstream.sent.get(file) ?? 0) + chunk.length);
+        const forward = http.request({ host: "127.0.0.1", port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } }, async (response) => {
+          if (file === "index.html" && upstream.rewrite) {
+            const html = upstream.rewrite(Buffer.concat(await response.toArray()).toString());
+            res.writeHead(200, { "content-type": "text/html" }).end(html);
+            return;
+          }
+          res.writeHead(response.statusCode!, response.headers);
+          if (upstream.cut?.(req)) {
+            const body = Buffer.concat(await response.toArray());
+            res.write(body.subarray(0, body.length / 2), () => res.destroy());
+            return;
+          }
+          response.on("data", count);
+          response.pipe(res);
+        });
+        forward.on("error", () => res.destroy());
+        req.pipe(forward);
+      });
+      closing.push(() => {
+        proxy.closeAllConnections();
+        proxy.close();
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+      const profile = await mkdtemp(path.join(tmpdir(), "demoer-e2e-"));
+      closing.push(() => rm(profile, { recursive: true, force: true }));
+      const context = await playwright[browserName].launchPersistentContext(profile, { viewport });
+      closing.push(() => context.close());
+      const page = await context.newPage();
+      await page.goto(`http://${target.hostname}:${(proxy.address() as AddressInfo).port}/_demoer/`);
+      return page;
+    });
+    for (const close of closing.reverse()) await close();
+  },
+});
 
 test("runs commands in the shell", async ({ page }) => {
   await boot(page);
@@ -123,51 +180,82 @@ test("keeps changes across reloads until Reset", async ({ page }) => {
   await expect(shell(page)).toContainText("exists=0");
 });
 
-test("Reset boots from the browser's cache", async ({ playwright, baseURL, viewport }, info) => {
-  test.skip(info.project.name !== "webkit", "only WebKit bypasses its cache on a page with a service worker");
-  let sent = 0;
-  const target = new URL(baseURL!);
-  const proxy = http.createServer((req, res) => {
-    const upstream = http.request({ host: "127.0.0.1", port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } }, (response) => {
-      res.writeHead(response.statusCode!, response.headers);
-      response.on("data", (chunk: Buffer) => (sent += chunk.length));
-      response.pipe(res);
-    });
-    upstream.on("error", () => res.destroy());
-    req.pipe(upstream);
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  // WebKit keeps no HTTP cache in the temporary contexts tests get by default.
-  const profile = await mkdtemp(path.join(tmpdir(), "demoer-e2e-"));
-  const context = await playwright.webkit.launchPersistentContext(profile, { viewport });
+/** The bytes sent since the last call, once the machine runs and its downloads have stopped. */
+async function downloaded(page: Page, { sent }: Upstream) {
+  await expect(page.locator("header")).toContainText("Running", { timeout: 60_000 });
+  const total = () => [...sent.values()].reduce((sum, n) => sum + n, 0);
+  for (let before = -1; before !== total(); ) {
+    before = total();
+    await page.waitForTimeout(2000);
+  }
+  const bytes = { total: total(), disk: sent.get("disk.img") ?? 0, pack: sent.get("pack") ?? 0 };
+  sent.clear();
+  return bytes;
+}
 
-  /** The bytes sent since the last call, once the machine runs and its downloads have stopped. */
-  const downloaded = async (page: Page) => {
-    await expect(page.locator("header")).toContainText("Running", { timeout: 60_000 });
-    for (let before = -1; before !== sent; ) {
-      before = sent;
-      await page.waitForTimeout(2000);
-    }
-    const bytes = sent;
-    sent = 0;
-    return bytes;
-  };
+test.describe("the packed disk", () => {
+  test.skip(({ baseURL }) => baseURL!.endsWith(":4174"), "demoer serve has no pack");
 
-  try {
-    const page = await context.newPage();
-    await page.goto(`http://${target.hostname}:${(proxy.address() as AddressInfo).port}/_demoer/`);
-    const first = await downloaded(page);
+  test("is what a visit downloads, once", async ({ visit }, info) => {
+    const upstream: Upstream = { sent: new Map() };
+    const page = await visit(upstream);
+    const first = await downloaded(page, upstream);
+    expect(first.pack).toBeGreaterThan(PIECE);
+    expect(first.disk).toBeLessThanOrEqual(PIECE);
+
+    await page.reload();
+    const reloaded = await downloaded(page, upstream);
     await page.getByRole("button", { name: "Reset" }).click();
     await Promise.all([page.waitForEvent("load"), page.getByRole("alertdialog").getByRole("button", { name: "Reset" }).click()]);
-    const again = await downloaded(page);
-    info.annotations.push({ type: "bytes", description: `${first} first, ${again} after Reset` });
-    expect(again).toBeLessThan(first / 4);
-  } finally {
-    await context.close();
-    proxy.closeAllConnections();
-    proxy.close();
-    await rm(profile, { recursive: true, force: true });
-  }
+    const reset = await downloaded(page, upstream);
+    info.annotations.push({ type: "bytes", description: JSON.stringify({ first, reloaded, reset }) });
+    expect(reloaded.total).toBeLessThan(first.total / 4);
+    expect(reset.total).toBeLessThan(first.total / 4);
+
+    if (info.project.name !== "chromium") return;
+    const devtools = await page.context().newCDPSession(page);
+    await Promise.all([page.waitForEvent("load"), devtools.send("Page.reload", { ignoreCache: true })]);
+    const forced = await downloaded(page, upstream);
+    expect(forced.disk).toBeLessThanOrEqual(PIECE);
+  });
+
+  test("is used by a demo without an app, whose worker leaves every other page to the web server", async ({ visit }) => {
+    const upstream: Upstream = { sent: new Map(), rewrite: (html) => html.replace(/,"app":\{[^}]*\}/, "") };
+    const page = await visit(upstream);
+    const first = await downloaded(page, upstream);
+    await expect(page.getByRole("tab", { name: "Site" })).toHaveCount(0);
+    expect(first.pack).toBeGreaterThan(PIECE);
+    expect(first.disk).toBeLessThanOrEqual(PIECE);
+
+    const other = await page.context().newPage();
+    // The web server's page at / sends the visitor on to the demo, so only its first reply is waited for.
+    await other.goto(new URL("/", page.url()).href, { waitUntil: "commit", timeout: 15_000 });
+    await expect(other).toHaveURL(/\/_demoer\/$/);
+  });
+
+  test("is not needed: disk.img serves without it", async ({ visit }) => {
+    const upstream: Upstream = { sent: new Map(), missing: (req) => req.url!.includes(".pack") };
+    const page = await visit(upstream);
+    expect((await downloaded(page, upstream)).disk).toBeGreaterThan(PIECE);
+    await openSite(page);
+  });
+
+  test("may stop downloading partway", async ({ visit }) => {
+    let cuts = 0;
+    const upstream: Upstream = {
+      sent: new Map(),
+      cut(req) {
+        // The index, which starts at 0, arrives whole.
+        if (!req.url!.includes(".pack") || req.headers.range?.startsWith("bytes=0-")) return false;
+        cuts++;
+        return true;
+      },
+    };
+    const page = await visit(upstream);
+    expect((await downloaded(page, upstream)).disk).toBeGreaterThan(PIECE);
+    expect(cuts).toBeGreaterThan(0);
+    await openSite(page);
+  });
 });
 
 test("runs a guide's code block in the shell, highlighted", async ({ page }) => {

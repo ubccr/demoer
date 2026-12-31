@@ -143,7 +143,7 @@ To check an image without a browser, `demoer shell <name>` boots it in your term
 | `image <name> [--debug]`<br>`image --all` | Builds `.demoer/images/<name>/disk.img`. `--all` builds the images that are missing or out of date, one after another. The read-only Debian system every demo shares is downloaded once into `~/.cache/unkernel`. |
 | `shell <name> [--mount]` | Boots the built disk in your terminal. |
 | `serve <name> [--port <n>] [--host <address>]` | Serves the demo at http://localhost:5173/, updating open pages as you edit them. |
-| `build <name> [--out <dir>] [--no-check]`<br>`build --all [--url <template>] [--out <dir>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/` in well under a second. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). `--out` builds into another folder instead of `dist/` (see [Hosting](#hosting)). |
+| `build <name> [--out <dir>] [--no-check]`<br>`build --all [--url <template>] [--out <dir>] [--no-check]` | Checks the demo, then writes the site to `dist/<name>/`. That takes well under a second, plus a few seconds to compress the disk the first time and after each `demoer image`. `--all` builds every demo, then writes `dist/index.html`, a page linking to each of them (see [Hosting several demos](#hosting-several-demos)). `--out` builds into another folder instead of `dist/` (see [Hosting](#hosting)). |
 | `preview <name> [--port <n>]`<br>`preview --all` | Serves `dist/<name>/` at http://localhost:4173/. `--all` serves the index page there, and each demo at `http://<name>.localhost:4173/`. |
 | `licenses` | Prints the licenses of Demoer and the software in it. |
 
@@ -162,11 +162,13 @@ Each `dist/<name>/` folder is static and works on any web server that:
 
 No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` does.
 
-The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. When `dist/` is on another file system, the build copies the image instead, without its holes and only when it changed. Copy the image with a tool that keeps holes and file times:
+The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. When `dist/` is on another file system, the build copies the image instead, without its holes and only when it changed. Beside it goes `disk.<version>.pack`, the same disk compressed, which visitors download instead: less than half the data. Copy both with a tool that keeps holes and file times:
 
 ```sh
 rsync -aS dist/ server:/srv/demos/
 ```
+
+The version in the pack's name is the image's modification time, followed by the number of the pack's format. Visitors' browsers compare the time with the `Last-Modified` header of `disk.img`. If the header is missing or the copy changed the file times, demos still work, but visitors download the uncompressed disk, and the browser's console says so. Browsers can cache `.pack` files permanently, since a new disk gets a new name. For the same reason, `rsync` leaves the packs of earlier disks on the server; add `--delete` to remove them, along with anything else in `/srv/demos/` that is not in `dist/`.
 
 On the server itself, build straight into the folder it serves, and rebuild only the disks that need it:
 
@@ -199,10 +201,10 @@ An optional `demos/index.md` is shown above the list, and its `#` heading also n
 
 ## How it works
 
-- The page boots the kernel in a Web Worker. The system and disk images are fetched in pieces with Range requests. The disk's writes are kept in IndexedDB, so they survive a reload, and **Reset** clears them.
+- The page boots the kernel in a Web Worker. The system and disk images are fetched in pieces with Range requests. The service worker (`src/sw/packed.ts`) answers the disk's requests from its pack, which holds each 256 KiB of the disk gzipped, and from `disk.img` when the pack is missing or can't be read. `demoer serve` has no pack and always uses `disk.img`. The disk's writes are kept in IndexedDB, so they survive a reload, and **Reset** clears them.
 - Terminals are processes spawned in the machine with a pseudo-terminal, drawn with xterm.js.
 - The guide, terminals and app are tabs in a dock built on react-resizable-panels' `Workspace`. Visitors can drag tabs between panels, or to an edge to split one. The **Layout** menu swaps the sides, hides the bottom panel or resets the layout, and the layout is saved in the browser. Moving the app tab reloads it in Safari, which lacks `moveBefore`.
-- The app tab is a same-origin iframe. A service worker (`src/sw/sw.ts`) passes every request outside `/_demoer/` to the demo page, which forwards it to the app's port inside the machine and streams the response back, so server-sent events and long downloads work. Requests keep their headers, with `Origin` and `Referer` rewritten to the app's own address so CSRF checks pass, and redirects to that address stay on the demo's origin. Cookies are kept in the browser's cookie jar, so the app's scripts see them in `document.cookie`. A small script injected into the app's HTML pages carries WebSockets the same way. **Open in new tab** works as long as the demo page stays open.
+- The app tab is a same-origin iframe. A service worker (`src/sw/sw.ts`) passes every request outside `/_demoer/` to the demo page, which forwards it to the app's port inside the machine and streams the response back, so server-sent events and long downloads work. Requests keep their headers, with `Origin` and `Referer` rewritten to the app's own address so CSRF checks pass, and redirects to that address stay on the demo's origin. Cookies are kept in the browser's cookie jar, so the app's scripts see them in `document.cookie`. A small script injected into the app's HTML pages carries WebSockets the same way. **Open in new tab** works as long as the demo page stays open. A demo without an app registers the worker as `/sw.js?no-app`, and it then serves only the disk.
 - If an outdated service worker is in charge, the page replaces it and reloads once. The app tab's **Reconnect** button does the same on demand.
 
 ### Browser support

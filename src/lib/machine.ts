@@ -1,7 +1,7 @@
 import type { createKernel } from "unkernel/web";
 import { config, demoName } from "./config";
 import { errorMessage } from "./error-message";
-import { connectServiceWorker, hasStaleWorker, resetServiceWorker, waitForApp } from "./proxy";
+import { connectServiceWorker, hasStaleWorker, resetServiceWorker, takeControl, waitForApp } from "./proxy";
 import { createStore } from "./store";
 
 export type Kernel = Awaited<ReturnType<typeof createKernel>>;
@@ -40,6 +40,9 @@ export async function start() {
       update({ phase: "fault", unsupported: support.problems });
       return;
     }
+    update({ phase: "busy" });
+    // Before the stale check: it can only ask a worker that controls the page, and the one that takes over a force-reloaded page may be stale.
+    await takeControl(!!config.app);
     // A stale worker can break even the kernel's image downloads, so it is replaced before booting, once per session so a failure cannot loop.
     if (await hasStaleWorker()) {
       if (!sessionStorage.getItem("demoer-sw-replaced")) {
@@ -50,7 +53,6 @@ export async function start() {
     } else {
       sessionStorage.removeItem("demoer-sw-replaced");
     }
-    update({ phase: "busy" });
     let booted!: (vm: Kernel) => void;
     const vmReady = new Promise<Kernel>((resolve) => (booted = resolve));
     const proxied = config.app ? connectServiceWorker(vmReady, config.app.port) : Promise.resolve(false);
