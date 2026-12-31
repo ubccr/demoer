@@ -73,11 +73,11 @@ function CodeBlock({ children, node, className, ...props }: ComponentPropsWithou
 
   return (
     <div className="group relative">
-      <pre ref={pre} className={cn(className, target !== undefined && "pr-16")} {...props}>
+      <pre ref={pre} className={cn(className, target === undefined ? "pointer-coarse:pr-10" : "pr-16 pointer-coarse:pr-18")} {...props}>
         {children}
       </pre>
       {/* A one-line block is 33px tall, so 5px from the top centers the 24px buttons on it, and on the first line of a longer one. */}
-      <div className="absolute top-1.25 right-1.25 flex items-center gap-1">
+      <div className="absolute top-1.25 right-1.25 flex items-center gap-1 pointer-coarse:top-px pointer-coarse:right-px pointer-coarse:gap-0 pointer-coarse:[&>button]:size-8">
         <Button
           type="button"
           size="icon"
@@ -88,7 +88,7 @@ function CodeBlock({ children, node, className, ...props }: ComponentPropsWithou
           }}
           aria-label={copied ? "Copied" : "Copy code"}
           title={copied ? "Copied" : "Copy code"}
-          className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
         >
           {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
         </Button>

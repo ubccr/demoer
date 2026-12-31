@@ -54,9 +54,9 @@ export function Preview({ app }: { app: AppConfig }) {
           </span>
           <input aria-label="Path" spellCheck={false} className="h-full min-w-0 flex-1 bg-transparent pe-2.5 outline-none" value={draft} onChange={(e) => setDraft(e.target.value)} />
         </label>
-        <Button type="button" variant="ghost" size="sm" onClick={() => window.open(currentPath(), "_blank")}>
+        <Button type="button" variant="ghost" size="sm" aria-label="Open in new tab" title="Open in new tab" onClick={() => window.open(currentPath(), "_blank")}>
           <ExternalLinkIcon />
-          Open in new tab
+          <span className="max-md:hidden">Open in new tab</span>
         </Button>
         <ReconnectButton iconOnly />
       </form>

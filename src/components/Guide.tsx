@@ -23,10 +23,10 @@ export function Guide() {
   return (
     <section className="grid h-full grid-rows-[minmax(0,1fr)_auto]">
       {/* Keyed by the page, so each page gets a new element and starts scrolled to its top. */}
-      <div key={page} className="overflow-y-auto px-6 py-6">
+      <div key={page} className="overflow-y-auto px-6 py-6 max-md:px-4 max-md:py-4">
         <MarkdownView>{pages[page - 1]?.markdown ?? ""}</MarkdownView>
       </div>
-      <nav className="flex items-center justify-between gap-2 border-t px-3 py-2">
+      <nav className="flex items-center justify-between gap-2 border-t px-3 py-2 max-md:px-1 max-md:py-1 pointer-coarse:[&>button]:h-9">
         <Button variant="ghost" size="sm" disabled={page === 1} onClick={() => (location.hash = String(page - 1))}>
           <ChevronLeftIcon />
           Previous

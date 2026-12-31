@@ -161,6 +161,53 @@ test("moves a tab to another panel without restarting it, and keeps the layout",
   await expect(page.locator("[data-tabset-id=right]").getByRole("tab", { name: "Shell" })).toBeVisible();
 });
 
+test.describe("in a narrow window", () => {
+  test.use({ viewport: { width: 390, height: 760 } });
+
+  test("shows the guide above one panel with the other tabs", async ({ page }) => {
+    await boot(page);
+    const bottom = page.locator("[data-tabset-id=bottom]");
+    const bar = page.getByRole("separator");
+    await expect(bar).toHaveCount(1);
+    await expect(bottom.getByRole("tab")).toHaveText(["Shell", "Site", "Access log"]);
+    await expect(page.getByRole("button", { name: "Layout" })).toHaveCount(0);
+
+    const top = async () => (await bar.boundingBox())!.y;
+    const before = await top();
+    await drag(page, bar, page.locator("header"));
+    const raised = await top();
+    expect(raised).toBeLessThan(before - 50);
+    await page.reload();
+    await boot(page);
+    expect(await top()).toBeCloseTo(raised, 0);
+
+    await bottom.getByRole("tab", { name: "Site" }).click();
+    await page.getByTitle("Hide panel").click();
+    await expect(page.locator("[data-tabset-collapsed]").first()).toBeVisible();
+    await page.getByRole("button", { name: "Run in the Shell tab" }).first().click();
+    await expect(shell(page)).toContainText("<!doctype html>");
+    await expect(shell(page)).toBeVisible();
+  });
+
+  test("keeps the shell and both layouts when the window gets wider and narrow again", async ({ page }) => {
+    await boot(page);
+    await run(page, "echo marker-$((6 * 7))");
+    await expect(shell(page)).toContainText("marker-42");
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("[data-tabset-id=right]").getByRole("tab", { name: "Shell" })).toBeVisible();
+    await expect(shell(page)).toContainText("marker-42");
+    await drag(page, page.getByRole("tab", { name: "Shell" }), page.locator("[data-tabset-id=bottom] [data-tab-panels]"));
+
+    await page.setViewportSize({ width: 390, height: 760 });
+    await expect(page.getByRole("separator")).toHaveCount(1);
+    await expect(shell(page)).toContainText("marker-42");
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("[data-tabset-id=bottom]").getByRole("tab")).toHaveText(["Access log", "Shell"]);
+  });
+});
+
 test("keeps changes across reloads until Reset", async ({ page }) => {
   const check = "test -e /var/www/html/index.html; echo exists=$?";
   await boot(page);

@@ -4,6 +4,7 @@ import { Mark } from "~/components/Mark";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "~/components/ui/dialog";
 import { config } from "~/lib/config";
+import { useStacked } from "~/lib/layout";
 
 export function About() {
   return (
@@ -21,7 +22,7 @@ export function About() {
           <Fact term="Your changes">Saved in this browser. Reset discards them.</Fact>
           <Fact term="Network">The machine can't reach the internet.</Fact>
           <Fact term="Speed">Slower than usual, since its processor is emulated.</Fact>
-          <Fact term="Panels">Drag tabs to move them. Layout puts them back.</Fact>
+          <Fact term="Panels">{useStacked() ? "Drag the bar above the tabs to resize them." : "Drag tabs to move them. Layout puts them back."}</Fact>
         </dl>
         <footer className="-mx-4 -mb-4 flex items-center gap-2 border-t bg-muted/50 p-4">
           <Mark className="size-5 shrink-0" />

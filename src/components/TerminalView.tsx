@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 import type { TerminalConfig } from "~/lib/config";
+import { narrow } from "~/lib/layout";
 import type { Kernel } from "~/lib/machine";
 import { noteFocus, registerTerminal } from "~/lib/terminals";
 
@@ -58,19 +59,24 @@ export function TerminalView({ vm, index, command = LOGIN_SHELL, readOnly = fals
     let typed = "";
     const dark = matchMedia("(prefers-color-scheme: dark)");
     // On the light theme xterm changes a color that is hard to read against what is behind it, such as the white on red that ls gives a setuid program.
-    const look = () => (dark.matches ? { theme: DARK, minimumContrastRatio: 1 } : { theme: LIGHT, minimumContrastRatio: 4.5 });
+    const look = () => ({
+      // At 13px a phone's width holds only about 43 columns, which wraps most tables that commands print; at 11px it holds about 51.
+      fontSize: narrow.matches ? 11 : 13,
+      ...(dark.matches ? { theme: DARK, minimumContrastRatio: 1 } : { theme: LIGHT, minimumContrastRatio: 4.5 }),
+    });
     const restyle = () => {
       term.options = look();
+      if (el.clientWidth) fit.fit();
     };
     const term = new Terminal({
       fontFamily: '"Geist Mono Variable", ui-monospace, monospace',
-      fontSize: 13,
       lineHeight: 1.2,
       cursorBlink: !readOnly,
       disableStdin: readOnly,
       ...look(),
     });
     dark.addEventListener("change", restyle);
+    narrow.addEventListener("change", restyle);
     const fit = new FitAddon();
     term.loadAddon(fit);
     // A hidden tab has no size, and fitting it then would shrink the terminal to its minimum.
@@ -137,6 +143,7 @@ export function TerminalView({ vm, index, command = LOGIN_SHELL, readOnly = fals
       disposed = true;
       unregister();
       dark.removeEventListener("change", restyle);
+      narrow.removeEventListener("change", restyle);
       observer.disconnect();
       proc?.kill();
       term.dispose();

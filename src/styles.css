@@ -96,8 +96,9 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Pulling down past the top of a panel on a phone would otherwise reload the page, which restarts the machine. */
   html {
-    @apply font-sans;
+    @apply overscroll-y-none font-sans;
   }
 }
 

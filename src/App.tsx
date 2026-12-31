@@ -18,7 +18,7 @@ import { Button } from "~/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { config, indexUrl } from "~/lib/config";
 import { dock } from "~/lib/dock";
-import { BOTTOM, defaultModel, findTabset, swapSides } from "~/lib/layout";
+import { BOTTOM, defaultModel, findTabset, swapSides, useStacked } from "~/lib/layout";
 import { type Phase, reset, useMachine } from "~/lib/machine";
 import { cn } from "~/lib/utils";
 
@@ -55,7 +55,7 @@ export function App() {
 
   return (
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
-      <header className="flex items-center gap-3 border-b px-4 py-2.5">
+      <header className="flex items-center gap-3 border-b px-4 py-2.5 max-md:px-3">
         <div className="flex min-w-0 items-center gap-1.5 text-base tracking-tight">
           <Brand />
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60 max-sm:hidden" />
@@ -94,6 +94,7 @@ export function App() {
 }
 
 function LayoutMenu() {
+  if (useStacked()) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>

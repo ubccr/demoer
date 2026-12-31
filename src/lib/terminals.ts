@@ -1,5 +1,6 @@
 import { config } from "./config";
 import { dock } from "./dock";
+import { revealTab } from "./layout";
 
 interface TerminalHandle {
   run(command: string): void;
@@ -32,7 +33,7 @@ export function runTarget(): number | undefined {
 export function runCommand(command: string) {
   const index = runTarget();
   if (index === undefined) return;
-  dock.current?.selectTab(`terminal-${index}`);
+  if (dock.current) revealTab(dock.current, `terminal-${index}`);
   const handle = handles.get(index);
   if (handle) handle.run(command);
   else queued.set(index, command);
