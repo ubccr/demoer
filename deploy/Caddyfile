@@ -1,0 +1,43 @@
+# One subdomain per demo: copy dist/<name>/ to /srv/demos/<name>/ (rsync -aS dist/ server:/srv/demos/) and it is served at https://<name>.demos.example.org/.
+*.demos.example.org {
+	# Service workers need HTTPS. Without this line Caddy requests a certificate itself, which for a wildcard name takes a build of Caddy with a DNS provider plugin.
+	tls /etc/ssl/demos.example.org/fullchain.pem /etc/ssl/demos.example.org/privkey.pem
+
+	# Labels are counted from the right, starting at 0, so the number changes when the domain has more or fewer parts than demos.example.org.
+	root * /srv/demos/{labels.3}
+
+	# Only files that exist, or browsers would keep a 404 for a year.
+	@immutable {
+		path /_demoer/assets/* /_demoer/images/*/*.pack
+		file
+	}
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+	header ?Cache-Control no-cache
+
+	# Before the service worker is installed, a link into the app lands here; index.html sends the visitor to the demo page.
+	@app {
+		not path /_demoer/*
+		not file
+	}
+	rewrite @app /index.html
+
+	# The machine's saved changes are tied to each image's ETag, which Caddy derives from the file's size and modification time: keep those when copying (rsync -a), or every visitor's changes are cleared.
+	file_server {
+		# Serves the .gz the build writes beside each large asset, such as unkernel.wasm: 12 MiB raw, 4.5 MiB gzipped.
+		precompressed gzip
+	}
+}
+
+# The index page that demoer build --all writes to dist/index.html, at https://demos.example.org/. Only that file is served here, since a demo works only at the root of its own subdomain.
+demos.example.org {
+	tls /etc/ssl/demos.example.org/fullchain.pem /etc/ssl/demos.example.org/privkey.pem
+
+	handle / {
+		root * /srv/demos
+		header Cache-Control no-cache
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

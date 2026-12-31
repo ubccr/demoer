@@ -6,7 +6,7 @@ import { CliError } from "../lib/errors";
 import { count, seconds } from "../lib/text";
 
 const DEMO = "the demo, optional when demos/ holds only one";
-const NGINX_CONFIG = "https://github.com/ubccr/demoer/blob/main/deploy/nginx.conf";
+const SERVER_CONFIGS = "https://github.com/ubccr/demoer/tree/main/deploy";
 
 function port(value: string) {
   const n = Number(value);
@@ -74,8 +74,8 @@ export const build = new Command("build")
     const index = path.join(out, "index.html");
     if (all) writeFileSync(index, renderIndexPage(url));
     const built = all ? `${count(demos.length, "demo")} and ${shown(index)}` : `${shown(path.join(out, demos[0]))}/`;
-    const next = outOption ? "An nginx config to serve it" : "Copy dist/ with its file times kept (rsync -aS); an nginx config for it";
-    finish(`Built ${built} in ${seconds(started)}. ${next}: ${NGINX_CONFIG}`);
+    const next = outOption ? "Configs to serve it with nginx or Caddy" : "Copy dist/ with its file times kept (rsync -aS); configs to serve it with nginx or Caddy";
+    finish(`Built ${built} in ${seconds(started)}. ${next}: ${SERVER_CONFIGS}`);
   });
 
 export const preview = new Command("preview")

@@ -160,7 +160,7 @@ Each `dist/<name>/` folder is static and works on any web server that:
 - sends an ETag or Last-Modified header that only changes when the file does;
 - serves it over HTTPS, at the root of its own origin, because the demo owns every path on it.
 
-No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` does.
+No COOP or COEP headers are needed. The build writes a gzipped copy beside each large asset, including `unkernel-*.wasm.gz` for the 12 MiB kernel. Serve those to browsers that accept gzip, as nginx's `gzip_static` and Caddy's `precompressed` do.
 
 The disk image is a sparse 4 GiB file holding a few hundred MiB of data. The build hard-links it into `dist/`, so a built demo is about the size of its data, and rebuilding an unchanged image leaves its ETag alone. When `dist/` is on another file system, the build copies the image instead, without its holes and only when it changed. Beside it goes `disk.<version>.pack`, the same disk compressed, which visitors download instead: less than half the data. Copy both with a tool that keeps holes and file times:
 
@@ -179,13 +179,13 @@ demoer build --all --out /srv/demos
 
 Each demo's old site is served until its new one is complete. The build replaces only sites that demoer built, and leaves everything else in the folder, including demos you have since removed from the project. Give your user the folder (`sudo chown "$USER" /srv/demos`) rather than building with `sudo`.
 
-[`deploy/nginx.conf`](deploy/nginx.conf) serves each demo on its own subdomain, `<name>.demos.example.org`, from `/srv/demos/<name>/`, with a wildcard certificate.
+[`deploy/nginx.conf`](deploy/nginx.conf), for nginx, and [`deploy/Caddyfile`](deploy/Caddyfile), for Caddy, serve each demo on its own subdomain, `<name>.demos.example.org`, from `/srv/demos/<name>/`, with a wildcard certificate.
 
 Visitors' changes to the machine are kept in their browser and tied to the image's URL, size and ETag. Deploying a new image clears them, so everyone starts from the new image. An ETag that changes on its own clears them too, as happens behind a load balancer whose servers have different file times.
 
 ### Hosting several demos
 
-`demoer build --all` builds every demo and writes `dist/index.html`, a page listing each demo's title and description with a link to it. Copy all of `dist/` to the server, and serve `index.html` on the bare domain, as the second server block in [`deploy/nginx.conf`](deploy/nginx.conf) does for `demos.example.org`.
+`demoer build --all` builds every demo and writes `dist/index.html`, a page listing each demo's title and description with a link to it. Copy all of `dist/` to the server, and serve `index.html` on the bare domain, as the example nginx and Caddy configs do for `demos.example.org`.
 
 By default the page links each demo to `<name>.` followed by its own host, so the index at `demos.example.org` links to `nginx.demos.example.org`. For another layout, give the links' pattern with `{name}` in the host, since each demo needs an origin of its own:
 
